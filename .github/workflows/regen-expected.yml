@@ -29,13 +29,19 @@ jobs:
           echo "== $n"; cat "$d/test"
         done
     - name: Run the sbt 1 scripted tests
-      run: sbt -v "openapiCodegenSbt2_12/scripted" 2>&1 | tee scripted-output.log || true
-    - name: Upload the generated sources
+      # the sbt server sometimes doesn't start within the client's timeout ("failed to connect to server"), so try again if so
+      run: |
+        for attempt in 1 2 3 4; do
+          sbt -v "openapiCodegenSbt2_12/scripted" 2>&1 | tee scripted-output.log
+          if ! grep -q "failed to connect to server" scripted-output.log; then break; fi
+        done
+    - name: Print the generated sources
       if: always()
-      uses: actions/upload-artifact@v7
-      with:
-        name: regen
-        path: |
-          /tmp/regen
-          scripted-output.log
-        if-no-files-found: warn
+      run: |
+        cd /tmp/regen
+        find . -type f -name '*.scala' | sort | while read -r f; do
+          echo "=====BEGIN $f"
+          cat "$f"
+          echo
+          echo "=====END $f"
+        done
