@@ -521,4 +521,60 @@ class EndpointGeneratorSpec extends CompileCheckTestBase {
     generatedCode.shouldCompile()
   }
 
+  it should "use value matchers when every response has a body and the response headers differ" in {
+    val doc = OpenapiDocument(
+      "3.1.0",
+      Nil,
+      OpenapiInfo("test", "1.0"),
+      Seq(
+        OpenapiPath(
+          "authed",
+          Seq(
+            OpenapiPathMethod(
+              methodType = "get",
+              parameters = Nil,
+              responses = Seq(
+                OpenapiResponseDef("200", "ok", Seq(OpenapiResponseContent("text/plain", OpenapiSchemaString(false)))),
+                OpenapiResponseDef(
+                  "401",
+                  "unauthorized",
+                  Seq(OpenapiResponseContent("text/plain", OpenapiSchemaString(false))),
+                  Map("WWW-Authenticate" -> TestHelpers.inlineHeaderDef())
+                ),
+                OpenapiResponseDef("403", "forbidden", Seq(OpenapiResponseContent("text/plain", OpenapiSchemaString(false))))
+              ),
+              requestBody = None
+            )
+          )
+        )
+      ),
+      Some(OpenapiComponent(Map(), Map())),
+      Nil
+    )
+    val endpointDefs = new EndpointGenerator()
+      .endpointDefs(
+        doc,
+        useHeadTagForObjectNames = false,
+        targetScala3 = isScala3,
+        jsonSerdeLib = JsonSerdeLib.Circe,
+        xmlSerdeLib = XmlSerdeLib.CatsXml,
+        streamingImplementation = FS2(),
+        generateEndpointTypes = false,
+        validators = ValidationDefns.empty,
+        generateValidators = true,
+        packageReuse = PackageReuseContext.none,
+        seperateFilesForModels = false,
+        addDisambiguationCodes = true
+      )
+    val generatedCode = RootGenerator.imports(JsonSerdeLib.Circe) +
+      endpointDefs.details.inlineDefns.mkString("\n") + "\n" +
+      endpointDefs.endpointDecls(None)
+    // A (body, headers) tuple is not the same as its erasure, so the class-based `oneOfVariant` cannot be used for these
+    generatedCode should not include "oneOfVariant["
+    generatedCode should include("oneOfVariantValueMatcher(sttp.model.StatusCode(401), ")
+    generatedCode should include("{ case (_, (_: GetAuthedResponseErrHeader401)) => true }")
+    generatedCode should include("{ case (_, GetAuthedResponseErrHeader403) => true }")
+    generatedCode.shouldCompile()
+  }
+
 }
