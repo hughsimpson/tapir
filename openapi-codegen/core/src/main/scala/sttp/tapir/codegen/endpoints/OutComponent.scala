@@ -379,6 +379,17 @@ object OutComponent {
                   maybeBodyType,
                   inlineDefn1
                 )
+              } else if (!noHeaders) {
+                // The body and the headers are combined into a tuple here, and a tuple is not the same as its erasure, so the
+                // class-based `oneOfVariant` would be rejected by the compiler. Use a value matcher instead. If the headers
+                // have a distinct type per status code, then that alone selects the variant; otherwise (the headers are common
+                // to all variants) we have to match on the type of the body.
+                val matchBody = if (maybeHeaderTypeImpls.isDefined) "_" else maybeBodyType.map("_: " + _).getOrElse("_")
+                (
+                  s"oneOfVariantValueMatcher($maybeCode$decl$maybeStrict$h){ case ${matchBodyAndHeaders(matchBody)} => true }",
+                  maybeBodyType,
+                  inlineDefn1
+                )
               } else
                 (
                   s"oneOfVariant${maybeBodyType.map(s => s"[${bodyAndHeaderTypes(s)}]").getOrElse("")}($maybeCode$decl$maybeStrict$h)",
