@@ -2,9 +2,10 @@ package sttp.tapir.codegen.security
 
 import sttp.tapir.codegen.dedup.PackageReuseContext
 import sttp.tapir.codegen.openapi.models.OpenapiSecuritySchemeType
-import sttp.tapir.codegen.openapi.models.OpenapiSecuritySchemeType.OAuth2FlowType
+import sttp.tapir.codegen.openapi.models.OpenapiSecuritySchemeType.{OAuth2FlowType, OpenapiSecuritySchemeRealm}
 import sttp.tapir.codegen.util.ErrUtils.bail
 import sttp.tapir.codegen.util.JavaEscape
+import sttp.tapir.codegen.util.NameHelpers
 import sttp.tapir.codegen.util.NameHelpers.indent
 import sttp.tapir.codegen.util.Location
 
@@ -86,6 +87,38 @@ object SecurityGenerator {
     s"$redeclarations$traits\n$classes\n$mappings"
   }
 
+  /** The object which holds the realms of the security schemes that are read from the environment */
+  val realmsObjectName = "SecuritySchemeRealms"
+
+  /** Declares the realm of each security scheme for which it's read from an environment variable. A realm is read when an endpoint that
+    * uses it is first referred to; this fails if the variable isn't set, or has a value which isn't one of those permitted.
+    */
+  def genSecurityRealms(securitySchemes: Map[String, OpenapiSecuritySchemeType]): String = {
+    val fromEnvVars = securitySchemes.toSeq.sortBy(_._1).collect {
+      case (name, OpenapiSecuritySchemeType.OpenapiSecuritySchemeBearerType(Some(r: OpenapiSecuritySchemeRealm.FromEnvVar))) => name -> r
+      case (name, OpenapiSecuritySchemeType.OpenapiSecuritySchemeBasicType(Some(r: OpenapiSecuritySchemeRealm.FromEnvVar)))  => name -> r
+    }
+    if (fromEnvVars.isEmpty) ""
+    else {
+      val realms = fromEnvVars.map { case (name, realm) =>
+        val allowed = realm.allowed.map(_.map(JavaEscape.quote).mkString("Some(Set(", ", ", "))")).getOrElse("None")
+        val args = s"${JavaEscape.quote(name)}, ${JavaEscape.quote(realm.envVar)}, $allowed"
+        s"lazy val ${NameHelpers.safeVariableName(name)}: String = fromEnvVar($args)"
+      }
+      s"""object $realmsObjectName {
+         |  private def fromEnvVar(scheme: String, envVar: String, allowed: Option[Set[String]]): String = {
+         |    val description = s"The environment variable $$envVar, which sets the realm of the security scheme $$scheme,"
+         |    val realm = sys.env.getOrElse(envVar, throw new IllegalStateException(s"$$description is not set"))
+         |    allowed.filterNot(_.contains(realm)).foreach { values =>
+         |      throw new IllegalStateException(s"$$description has to be one of $${values.toSeq.sorted.mkString(", ")}, but is $$realm")
+         |    }
+         |    realm
+         |  }
+         |${indent(2)(realms.mkString("\n"))}
+         |}""".stripMargin
+    }
+  }
+
   def security(securitySchemes: Map[String, OpenapiSecuritySchemeType], security: Seq[Map[String, Seq[String]]])(implicit
       location: Location
   ): SecurityDefn = {
@@ -94,7 +127,13 @@ object SecurityGenerator {
 
     // The challenge to pass to the auth input for the scheme, if a realm is declared for it. Otherwise the default challenge is used.
     def challenge(schemeName: String): String = {
-      def render(scheme: String, realm: String) = s"sttp.model.headers.WWWAuthenticateChallenge.$scheme(${JavaEscape.quote(realm)})"
+      def render(scheme: String, realm: OpenapiSecuritySchemeRealm) = {
+        val realmValue = realm match {
+          case OpenapiSecuritySchemeRealm.Fixed(fixed)  => JavaEscape.quote(fixed)
+          case _: OpenapiSecuritySchemeRealm.FromEnvVar => s"$realmsObjectName.${NameHelpers.safeVariableName(schemeName)}"
+        }
+        s"sttp.model.headers.WWWAuthenticateChallenge.$scheme($realmValue)"
+      }
       securitySchemes.get(schemeName) match {
         case Some(OpenapiSecuritySchemeType.OpenapiSecuritySchemeBearerType(Some(realm))) => render("bearer", realm)
         case Some(OpenapiSecuritySchemeType.OpenapiSecuritySchemeBasicType(Some(realm)))  => render("basic", realm)

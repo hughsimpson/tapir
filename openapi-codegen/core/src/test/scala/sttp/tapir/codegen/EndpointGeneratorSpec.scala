@@ -21,7 +21,8 @@ import sttp.tapir.codegen.openapi.models.OpenapiModels.{
 import sttp.tapir.codegen.openapi.models.OpenapiSecuritySchemeType.{
   OpenapiSecuritySchemeApiKeyType,
   OpenapiSecuritySchemeBasicType,
-  OpenapiSecuritySchemeBearerType
+  OpenapiSecuritySchemeBearerType,
+  OpenapiSecuritySchemeRealm
 }
 import sttp.tapir.codegen.openapi.models.OpenapiSchemaType.{
   OpenapiSchemaArray,
@@ -211,7 +212,10 @@ class EndpointGeneratorSpec extends CompileCheckTestBase {
             method("put", Seq(Map("httpBearer" -> Seq()), Map("otherBearer" -> Seq()))),
             // a bearer scheme or an api key
             method("patch", Seq(Map("httpBearer" -> Seq()), Map("apiKeyHeader" -> Seq()))),
-            method("delete", Seq(Map("otherBearer" -> Seq())))
+            method("delete", Seq(Map("otherBearer" -> Seq()))),
+            // schemes for which the realm is read from the environment
+            method("head", Seq(Map("envBearer" -> Seq()))),
+            method("options", Seq(Map("envBasic" -> Seq())))
           )
         )
       ),
@@ -219,15 +223,20 @@ class EndpointGeneratorSpec extends CompileCheckTestBase {
         OpenapiComponent(
           Map(),
           Map(
-            "httpBearer" -> OpenapiSecuritySchemeBearerType(Some("my \"realm\"")),
-            "httpBasic" -> OpenapiSecuritySchemeBasicType(Some("basic realm")),
+            "httpBearer" -> OpenapiSecuritySchemeBearerType(Some(OpenapiSecuritySchemeRealm.Fixed("my \"realm\""))),
+            "httpBasic" -> OpenapiSecuritySchemeBasicType(Some(OpenapiSecuritySchemeRealm.Fixed("basic realm"))),
             "otherBearer" -> OpenapiSecuritySchemeBearerType(),
-            "apiKeyHeader" -> OpenapiSecuritySchemeApiKeyType("header", "X-API-KEY")
+            "apiKeyHeader" -> OpenapiSecuritySchemeApiKeyType("header", "X-API-KEY"),
+            "envBearer" -> OpenapiSecuritySchemeBearerType(
+              Some(OpenapiSecuritySchemeRealm.FromEnvVar("BEARER_REALM", Some(Seq("one", "two"))))
+            ),
+            "envBasic" -> OpenapiSecuritySchemeBasicType(Some(OpenapiSecuritySchemeRealm.FromEnvVar("BASIC_REALM", None)))
           )
         )
       ),
       Nil
     )
+    val securityRealms = SecurityGenerator.genSecurityRealms(doc.components.toSeq.flatMap(_.securitySchemes).toMap)
     val endpointDefs = new EndpointGenerator()
       .endpointDefs(
         doc,
@@ -245,6 +254,7 @@ class EndpointGeneratorSpec extends CompileCheckTestBase {
       )
     val generatedCode = RootGenerator.imports(JsonSerdeLib.Circe) +
       SecurityGenerator.genSecurityTypes(endpointDefs.details.securityWrappers, PackageReuseContext.none) + "\n" +
+      securityRealms + "\n" +
       endpointDefs.endpointDecls(None)
     val bearerChallenge = """sttp.model.headers.WWWAuthenticateChallenge.bearer("my \"realm\"")"""
     generatedCode should include(s".securityIn(auth.bearer[String]($bearerChallenge))")
@@ -254,6 +264,15 @@ class EndpointGeneratorSpec extends CompileCheckTestBase {
     generatedCode should include(s".securityIn(auth.bearer[Option[String]]($bearerChallenge))")
     // a scheme which doesn't declare a realm has the default challenge
     generatedCode should include(".securityIn(auth.bearer[String]())")
+    // a realm which is read from the environment is declared once, and referred to by the endpoints
+    securityRealms should include("""lazy val envBearer: String = fromEnvVar("envBearer", "BEARER_REALM", Some(Set("one", "two")))""")
+    securityRealms should include("""lazy val envBasic: String = fromEnvVar("envBasic", "BASIC_REALM", None)""")
+    generatedCode should include(
+      ".securityIn(auth.bearer[String](sttp.model.headers.WWWAuthenticateChallenge.bearer(SecuritySchemeRealms.envBearer)))"
+    )
+    generatedCode should include(
+      ".securityIn(auth.basic[UsernamePassword](sttp.model.headers.WWWAuthenticateChallenge.basic(SecuritySchemeRealms.envBasic)))"
+    )
     generatedCode.shouldCompile()
   }
 
