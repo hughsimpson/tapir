@@ -19,6 +19,7 @@ import sttp.tapir.codegen.openapi.models.OpenapiSecuritySchemeType.{
   OpenapiSecuritySchemeApiKeyType,
   OpenapiSecuritySchemeBasicType,
   OpenapiSecuritySchemeBearerType,
+  OpenapiSecuritySchemeOAuth2Type,
   OpenapiSecuritySchemeRealm
 }
 import org.scalatest.flatspec.AnyFlatSpec
@@ -287,6 +288,25 @@ class SchemaParserSpec extends AnyFlatSpec with Matchers with Checkers {
     failure(s"$realmEnvVarKey: AUTH_REALM", s"$realmKey: []") should include("cannot be an empty list")
     failure(s"$realmEnvVarKey: AUTH-REALM") should include("has to be a legal name for an environment variable")
     failure(s"$realmKey: 1") should include("must be a string, or a list of strings")
+  }
+
+  it should "leave http security schemes other than bearer and basic to the other decoders" in {
+    // As in the nifi spec of the sbt plugin's tests: the scheme is 'Bearer', which isn't treated as bearer
+    val yaml =
+      """
+        |securitySchemes:
+        |  httpBearerJwt:
+        |    type: http
+        |    scheme: Bearer
+        |    bearerFormat: JWT
+        |    flows: { }""".stripMargin
+
+    val res = parser
+      .parse(yaml)
+      .leftMap(err => err: Error)
+      .flatMap(_.as[OpenapiComponent])
+
+    res shouldBe Right(OpenapiComponent(Map(), Map("httpBearerJwt" -> OpenapiSecuritySchemeOAuth2Type(Map.empty))))
   }
 
   it should "parse basic-response (array) yaml" in {

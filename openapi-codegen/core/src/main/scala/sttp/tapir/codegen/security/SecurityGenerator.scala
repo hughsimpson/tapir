@@ -87,34 +87,45 @@ object SecurityGenerator {
     s"$redeclarations$traits\n$classes\n$mappings"
   }
 
-  /** The object which holds the realms of the security schemes that are read from the environment */
-  val realmsObjectName = "SecuritySchemeRealms"
+  /** The object which holds the challenges of the security schemes for which the realm is read from the environment */
+  val challengesObjectName = "SecuritySchemeChallenges"
 
-  /** Declares the realm of each security scheme for which it's read from an environment variable. A realm is read when an endpoint that
-    * uses it is first referred to; this fails if the variable isn't set, or has a value which isn't one of those permitted.
+  /** Declares the challenge of each security scheme for which the realm is read from an environment variable. The variable is read when
+    * an endpoint that uses the scheme is first referred to. If it isn't set then this is reported, once, on stderr, and the default
+    * challenge of the scheme is used. It's an error for the variable to have a value which isn't one of those permitted.
     */
-  def genSecurityRealms(securitySchemes: Map[String, OpenapiSecuritySchemeType]): String = {
+  def genSecurityChallenges(securitySchemes: Map[String, OpenapiSecuritySchemeType]): String = {
     val fromEnvVars = securitySchemes.toSeq.sortBy(_._1).collect {
-      case (name, OpenapiSecuritySchemeType.OpenapiSecuritySchemeBearerType(Some(r: OpenapiSecuritySchemeRealm.FromEnvVar))) => name -> r
-      case (name, OpenapiSecuritySchemeType.OpenapiSecuritySchemeBasicType(Some(r: OpenapiSecuritySchemeRealm.FromEnvVar)))  => name -> r
+      case (name, OpenapiSecuritySchemeType.OpenapiSecuritySchemeBearerType(Some(r: OpenapiSecuritySchemeRealm.FromEnvVar))) =>
+        (name, "bearer", r)
+      case (name, OpenapiSecuritySchemeType.OpenapiSecuritySchemeBasicType(Some(r: OpenapiSecuritySchemeRealm.FromEnvVar))) =>
+        (name, "basic", r)
     }
     if (fromEnvVars.isEmpty) ""
     else {
-      val realms = fromEnvVars.map { case (name, realm) =>
+      val challenges = fromEnvVars.map { case (name, scheme, realm) =>
         val allowed = realm.allowed.map(_.map(JavaEscape.quote).mkString("Some(Set(", ", ", "))")).getOrElse("None")
-        val args = s"${JavaEscape.quote(name)}, ${JavaEscape.quote(realm.envVar)}, $allowed"
-        s"lazy val ${NameHelpers.safeVariableName(name)}: String = fromEnvVar($args)"
+        val args = s"${JavaEscape.quote(name)}, ${JavaEscape.quote(realm.envVar)}, $allowed, WWWAuthenticateChallenge.$scheme"
+        s"lazy val ${NameHelpers.safeVariableName(name)}: WWWAuthenticateChallenge = fromEnvVar($args)(WWWAuthenticateChallenge.$scheme(_))"
       }
-      s"""object $realmsObjectName {
-         |  private def fromEnvVar(scheme: String, envVar: String, allowed: Option[Set[String]]): String = {
+      s"""object $challengesObjectName {
+         |  import sttp.model.headers.WWWAuthenticateChallenge
+         |  private def fromEnvVar(scheme: String, envVar: String, allowed: Option[Set[String]], default: WWWAuthenticateChallenge)(
+         |      withRealm: String => WWWAuthenticateChallenge
+         |  ): WWWAuthenticateChallenge = {
          |    val description = s"The environment variable $$envVar, which sets the realm of the security scheme $$scheme,"
-         |    val realm = sys.env.getOrElse(envVar, throw new IllegalStateException(s"$$description is not set"))
-         |    allowed.filterNot(_.contains(realm)).foreach { values =>
-         |      throw new IllegalStateException(s"$$description has to be one of $${values.toSeq.sorted.mkString(", ")}, but is $$realm")
+         |    sys.env.get(envVar) match {
+         |      case None =>
+         |        System.err.println(s"$$description is not set. The default challenge of the scheme is used instead.")
+         |        default
+         |      case Some(realm) =>
+         |        allowed.filterNot(_.contains(realm)).foreach { values =>
+         |          throw new IllegalStateException(s"$$description has to be one of $${values.toSeq.sorted.mkString(", ")}, but is $$realm")
+         |        }
+         |        withRealm(realm)
          |    }
-         |    realm
          |  }
-         |${indent(2)(realms.mkString("\n"))}
+         |${indent(2)(challenges.mkString("\n"))}
          |}""".stripMargin
     }
   }
@@ -127,12 +138,9 @@ object SecurityGenerator {
 
     // The challenge to pass to the auth input for the scheme, if a realm is declared for it. Otherwise the default challenge is used.
     def challenge(schemeName: String): String = {
-      def render(scheme: String, realm: OpenapiSecuritySchemeRealm) = {
-        val realmValue = realm match {
-          case OpenapiSecuritySchemeRealm.Fixed(fixed)  => JavaEscape.quote(fixed)
-          case _: OpenapiSecuritySchemeRealm.FromEnvVar => s"$realmsObjectName.${NameHelpers.safeVariableName(schemeName)}"
-        }
-        s"sttp.model.headers.WWWAuthenticateChallenge.$scheme($realmValue)"
+      def render(scheme: String, realm: OpenapiSecuritySchemeRealm) = realm match {
+        case OpenapiSecuritySchemeRealm.Fixed(fixed)  => s"sttp.model.headers.WWWAuthenticateChallenge.$scheme(${JavaEscape.quote(fixed)})"
+        case _: OpenapiSecuritySchemeRealm.FromEnvVar => s"$challengesObjectName.${NameHelpers.safeVariableName(schemeName)}"
       }
       securitySchemes.get(schemeName) match {
         case Some(OpenapiSecuritySchemeType.OpenapiSecuritySchemeBearerType(Some(realm))) => render("bearer", realm)
