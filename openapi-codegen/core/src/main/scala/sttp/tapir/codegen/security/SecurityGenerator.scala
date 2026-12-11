@@ -92,16 +92,26 @@ object SecurityGenerator {
     if (security.forall(_.isEmpty)) return SecurityDefn(None, None, None)
     val securityIsOptional = security.exists(_.nonEmpty) && security.exists(_.isEmpty)
 
+    // The challenge to pass to the auth input for the scheme, if a realm is declared for it. Otherwise the default challenge is used.
+    def challenge(schemeName: String): String = {
+      def render(scheme: String, realm: String) = s"sttp.model.headers.WWWAuthenticateChallenge.$scheme(${JavaEscape.quote(realm)})"
+      securitySchemes.get(schemeName) match {
+        case Some(OpenapiSecuritySchemeType.OpenapiSecuritySchemeBearerType(Some(realm))) => render("bearer", realm)
+        case Some(OpenapiSecuritySchemeType.OpenapiSecuritySchemeBasicType(Some(realm)))  => render("basic", realm)
+        case _                                                                            => ""
+      }
+    }
+
     // Would be nice to do something to respect scopes here
     def inner(multi: Boolean = false): immutable.Seq[Seq[(String, String, String)]] = security
       .map(_.flatMap { case (schemeName, _ /*scopes*/ ) =>
         def wrap(s: String): String = if (multi || securityIsOptional) s"Option[$s]" else s
         securitySchemes.get(schemeName) match {
-          case Some(OpenapiSecuritySchemeType.OpenapiSecuritySchemeBearerType) =>
-            Seq((s"auth.bearer[${wrap("String")}]()", "Bearer", schemeName))
+          case Some(_: OpenapiSecuritySchemeType.OpenapiSecuritySchemeBearerType) =>
+            Seq((s"auth.bearer[${wrap("String")}](${challenge(schemeName)})", "Bearer", schemeName))
 
-          case Some(OpenapiSecuritySchemeType.OpenapiSecuritySchemeBasicType) =>
-            Seq(("auth.basic[UsernamePassword]()", "Basic", schemeName))
+          case Some(_: OpenapiSecuritySchemeType.OpenapiSecuritySchemeBasicType) =>
+            Seq((s"auth.basic[UsernamePassword](${challenge(schemeName)})", "Basic", schemeName))
 
           case Some(OpenapiSecuritySchemeType.OpenapiSecuritySchemeApiKeyType(in, name)) =>
             Seq((s"""auth.apiKey($in[${wrap("String")}]("${JavaEscape.escapeString(name)}"))""", schemeName, schemeName))
@@ -143,10 +153,10 @@ object SecurityGenerator {
           val optionally = inner(isMultiOr).groupBy(_.map(_._2).sorted.distinct).values.map(_.head).toSeq
           val namesImplsAndTypes = optionally.map(_.sortBy(_._1)).toList.sortBy(_.map(_._1).mkString(",")).map { x =>
             val y = x.map {
-              case (_, "Basic", _) =>
-                ("Basic", s"auth.basic[${wrapT("UsernamePassword")}]()", "UsernamePassword")
-              case (_, "Bearer", _) =>
-                ("Bearer", s"auth.bearer[${wrapT("String")}]()", "String")
+              case (_, "Basic", name) =>
+                ("Basic", s"auth.basic[${wrapT("UsernamePassword")}](${challenge(name)})", "UsernamePassword")
+              case (_, "Bearer", name) =>
+                ("Bearer", s"auth.bearer[${wrapT("String")}](${challenge(name)})", "String")
               case (impl, _, name) => (name, impl, "String")
             }
             if (y.isEmpty) {
@@ -195,12 +205,19 @@ object SecurityGenerator {
           val tpe = if (isMultiOr) Some(traitName) else nonEmptyDeclarations.map(_._1.argType).headOption.map(wrapT)
           SecurityDefn(Some(s"$impls$mapImpl"), tpe, securityWrappers)
         }
+        // Several schemes of the same type are read by a single input. This can only have the one challenge, so a realm is used only if
+        // the schemes don't declare differing realms.
+        val sharedChallenge = s.flatten.map { case (_, _, name) => challenge(name) }.filter(_.nonEmpty).distinct match {
+          case Seq(c) => c
+          case _      => ""
+        }
         s.map(_.map(_._2).distinct).distinct match {
           case h +: Nil =>
             h match {
-              case Seq("Bearer") => SecurityDefn(Some(".securityIn(auth.bearer[String]())"), Some("String"), None)
-              case Seq("Basic")  => SecurityDefn(Some(".securityIn(auth.basic[UsernamePassword]())"), Some("UsernamePassword"), None)
-              case _             => handleMultiple
+              case Seq("Bearer") => SecurityDefn(Some(s".securityIn(auth.bearer[String]($sharedChallenge))"), Some("String"), None)
+              case Seq("Basic")  =>
+                SecurityDefn(Some(s".securityIn(auth.basic[UsernamePassword]($sharedChallenge))"), Some("UsernamePassword"), None)
+              case _ => handleMultiple
             }
           case _ => handleMultiple
         }

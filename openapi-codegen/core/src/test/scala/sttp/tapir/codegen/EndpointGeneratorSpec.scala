@@ -31,6 +31,7 @@ import sttp.tapir.codegen.openapi.models.OpenapiSchemaType.{
   OpenapiSchemaRef,
   OpenapiSchemaString
 }
+import sttp.tapir.codegen.security.SecurityGenerator
 import sttp.tapir.codegen.testutils.CompileCheckTestBase
 import sttp.tapir.codegen.validation.ValidationDefns
 import sttp.tapir.codegen.xml.XmlSerdeLib
@@ -157,8 +158,8 @@ class EndpointGeneratorSpec extends CompileCheckTestBase {
         OpenapiComponent(
           Map(),
           Map(
-            "httpBearer" -> OpenapiSecuritySchemeBearerType,
-            "httpBasic" -> OpenapiSecuritySchemeBasicType,
+            "httpBearer" -> OpenapiSecuritySchemeBearerType(),
+            "httpBasic" -> OpenapiSecuritySchemeBasicType(),
             "apiKeyHeader" -> OpenapiSecuritySchemeApiKeyType("header", "X-API-KEY"),
             "apiKeyCookie" -> OpenapiSecuritySchemeApiKeyType("cookie", "api_key"),
             "apiKeyQuery" -> OpenapiSecuritySchemeApiKeyType("query", "api-key")
@@ -184,6 +185,76 @@ class EndpointGeneratorSpec extends CompileCheckTestBase {
           addDisambiguationCodes = true
         )
         .endpointDecls(None)).shouldCompile()
+  }
+
+  it should "use the realm declared for a security scheme in the challenge" in {
+    def method(methodType: String, security: Seq[Map[String, Seq[String]]]) = OpenapiPathMethod(
+      methodType = methodType,
+      parameters = Seq(),
+      responses = Seq(),
+      requestBody = None,
+      security = Some(security),
+      summary = None,
+      tags = None
+    )
+    val doc = OpenapiDocument(
+      "",
+      Nil,
+      null,
+      Seq(
+        OpenapiPath(
+          "test",
+          Seq(
+            method("get", Seq(Map("httpBearer" -> Seq()))),
+            method("post", Seq(Map("httpBasic" -> Seq()))),
+            // either of two bearer schemes, only one of which declares a realm
+            method("put", Seq(Map("httpBearer" -> Seq()), Map("otherBearer" -> Seq()))),
+            // a bearer scheme or an api key
+            method("patch", Seq(Map("httpBearer" -> Seq()), Map("apiKeyHeader" -> Seq()))),
+            method("delete", Seq(Map("otherBearer" -> Seq())))
+          )
+        )
+      ),
+      Some(
+        OpenapiComponent(
+          Map(),
+          Map(
+            "httpBearer" -> OpenapiSecuritySchemeBearerType(Some("my \"realm\"")),
+            "httpBasic" -> OpenapiSecuritySchemeBasicType(Some("basic realm")),
+            "otherBearer" -> OpenapiSecuritySchemeBearerType(),
+            "apiKeyHeader" -> OpenapiSecuritySchemeApiKeyType("header", "X-API-KEY")
+          )
+        )
+      ),
+      Nil
+    )
+    val endpointDefs = new EndpointGenerator()
+      .endpointDefs(
+        doc,
+        useHeadTagForObjectNames = false,
+        targetScala3 = isScala3,
+        jsonSerdeLib = JsonSerdeLib.Circe,
+        xmlSerdeLib = XmlSerdeLib.CatsXml,
+        streamingImplementation = FS2(),
+        generateEndpointTypes = false,
+        validators = ValidationDefns.empty,
+        generateValidators = true,
+        packageReuse = PackageReuseContext.none,
+        seperateFilesForModels = false,
+        addDisambiguationCodes = true
+      )
+    val generatedCode = RootGenerator.imports(JsonSerdeLib.Circe) +
+      SecurityGenerator.genSecurityTypes(endpointDefs.details.securityWrappers, PackageReuseContext.none) + "\n" +
+      endpointDefs.endpointDecls(None)
+    val bearerChallenge = """sttp.model.headers.WWWAuthenticateChallenge.bearer("my \"realm\"")"""
+    generatedCode should include(s".securityIn(auth.bearer[String]($bearerChallenge))")
+    generatedCode should include(
+      """.securityIn(auth.basic[UsernamePassword](sttp.model.headers.WWWAuthenticateChallenge.basic("basic realm")))"""
+    )
+    generatedCode should include(s".securityIn(auth.bearer[Option[String]]($bearerChallenge))")
+    // a scheme which doesn't declare a realm has the default challenge
+    generatedCode should include(".securityIn(auth.bearer[String]())")
+    generatedCode.shouldCompile()
   }
 
   it should "handle status codes" in {

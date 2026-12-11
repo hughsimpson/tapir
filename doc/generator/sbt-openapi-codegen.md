@@ -102,6 +102,10 @@ Supported specifications are:
 - x-tapir-codegen-security-path-prefixes: supported on the paths object. This is an array of strings representing path
   prefixes. The longest matching prefix of each path will be treated as a security input, rather than as a standard 'in'
   value.
+- x-tapir-codegen-security-scheme-realm: supported on `http` security schemes (`bearer` and `basic`). This is a string,
+  which is used as the realm of the `WWW-Authenticate` challenge of the generated auth input, e.g.
+  `auth.bearer[String](WWWAuthenticateChallenge.bearer("my realm"))`. If several schemes of the same type are read by a
+  single input, the realm is only used if those schemes don't declare differing realms.
 - x-tapir-codegen-directives: supported on openapi operations. This is an array of string flags. Supported values are:
 
 ```{eval-rst}

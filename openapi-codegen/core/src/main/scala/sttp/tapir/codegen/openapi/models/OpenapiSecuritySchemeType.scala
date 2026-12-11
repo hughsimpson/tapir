@@ -3,8 +3,10 @@ package sttp.tapir.codegen.openapi.models
 sealed trait OpenapiSecuritySchemeType
 
 object OpenapiSecuritySchemeType {
-  case object OpenapiSecuritySchemeBearerType extends OpenapiSecuritySchemeType
-  case object OpenapiSecuritySchemeBasicType extends OpenapiSecuritySchemeType
+  // The realm is not part of the openapi specification of a security scheme; it's read from an extension, and is used for the challenge
+  // that's returned if the credentials are missing
+  case class OpenapiSecuritySchemeBearerType(realm: Option[String] = None) extends OpenapiSecuritySchemeType
+  case class OpenapiSecuritySchemeBasicType(realm: Option[String] = None) extends OpenapiSecuritySchemeType
   case class OpenapiSecuritySchemeApiKeyType(in: String, name: String) extends OpenapiSecuritySchemeType
   case class OpenapiSecuritySchemeOAuth2Type(flows: Map[OAuth2FlowType.OAuth2FlowType, OAuth2Flow]) extends OpenapiSecuritySchemeType
 
@@ -17,21 +19,25 @@ object OpenapiSecuritySchemeType {
   import io.circe._
   import cats.implicits._
 
-  private implicit val BearerTypeDecoder: Decoder[OpenapiSecuritySchemeBearerType.type] = { (c: HCursor) =>
+  private val realmKey = s"x-${GenerationDirectives.securitySchemeRealmKey}"
+
+  private implicit val BearerTypeDecoder: Decoder[OpenapiSecuritySchemeBearerType] = { (c: HCursor) =>
     for {
       _ <- c.get[String]("type").ensure(DecodingFailure("Given type is not http!", c.history))(_ == "http")
       _ <- c.get[String]("scheme").ensure(DecodingFailure("Given scheme is not bearer!", c.history))(_ == "bearer")
+      realm <- c.get[Option[String]](realmKey)
     } yield {
-      OpenapiSecuritySchemeBearerType
+      OpenapiSecuritySchemeBearerType(realm)
     }
   }
 
-  private implicit val BasicTypeDecoder: Decoder[OpenapiSecuritySchemeBasicType.type] = { (c: HCursor) =>
+  private implicit val BasicTypeDecoder: Decoder[OpenapiSecuritySchemeBasicType] = { (c: HCursor) =>
     for {
       _ <- c.get[String]("type").ensure(DecodingFailure("Given type is not http!", c.history))(_ == "http")
       _ <- c.get[String]("scheme").ensure(DecodingFailure("Given scheme is not basic!", c.history))(_ == "basic")
+      realm <- c.get[Option[String]](realmKey)
     } yield {
-      OpenapiSecuritySchemeBasicType
+      OpenapiSecuritySchemeBasicType(realm)
     }
   }
 
@@ -81,8 +87,8 @@ object OpenapiSecuritySchemeType {
 
   implicit val OpenapiSecuritySchemeTypeDecoder: Decoder[OpenapiSecuritySchemeType] =
     List[Decoder[OpenapiSecuritySchemeType]](
-      Decoder[OpenapiSecuritySchemeBearerType.type].widen,
-      Decoder[OpenapiSecuritySchemeBasicType.type].widen,
+      Decoder[OpenapiSecuritySchemeBearerType].widen,
+      Decoder[OpenapiSecuritySchemeBasicType].widen,
       Decoder[OpenapiSecuritySchemeApiKeyType].widen,
       Decoder[OpenapiSecuritySchemeOAuth2Type].widen
     ).reduceLeft(_ or _)
