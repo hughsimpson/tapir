@@ -215,11 +215,40 @@ class SchemaParserSpec extends AnyFlatSpec with Matchers with Checkers {
       OpenapiComponent(
         Map(),
         Map(
-          "httpAuthBearer" -> OpenapiSecuritySchemeBearerType,
-          "httpAuthBasic" -> OpenapiSecuritySchemeBasicType,
+          "httpAuthBearer" -> OpenapiSecuritySchemeBearerType(),
+          "httpAuthBasic" -> OpenapiSecuritySchemeBasicType(),
           "apiKeyHeader" -> OpenapiSecuritySchemeApiKeyType("header", "X-API-KEY"),
           "apiKeyCookie" -> OpenapiSecuritySchemeApiKeyType("cookie", "api_key"),
           "apiKeyQuery" -> OpenapiSecuritySchemeApiKeyType("query", "api-key")
+        )
+      )
+    )
+  }
+
+  it should "parse the realm of a security scheme" in {
+    val yaml =
+      """
+        |securitySchemes:
+        |  httpAuthBearer:
+        |    type: http
+        |    scheme: bearer
+        |    x-tapir-codegen-security-scheme-realm: bearer realm
+        |  httpAuthBasic:
+        |    type: http
+        |    scheme: basic
+        |    x-tapir-codegen-security-scheme-realm: basic realm""".stripMargin
+
+    val res = parser
+      .parse(yaml)
+      .leftMap(err => err: Error)
+      .flatMap(_.as[OpenapiComponent])
+
+    res shouldBe Right(
+      OpenapiComponent(
+        Map(),
+        Map(
+          "httpAuthBearer" -> OpenapiSecuritySchemeBearerType(Some("bearer realm")),
+          "httpAuthBasic" -> OpenapiSecuritySchemeBasicType(Some("basic realm"))
         )
       )
     )

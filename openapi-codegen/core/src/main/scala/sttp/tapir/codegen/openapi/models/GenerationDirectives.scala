@@ -10,4 +10,5 @@ object GenerationDirectives {
   val forceReqStreaming = "force-req-body-streaming"
   val forceRespStreaming = "force-resp-body-streaming"
   val securityPrefixKey = "tapir-codegen-security-path-prefixes"
+  val securitySchemeRealmKey = "tapir-codegen-security-scheme-realm"
 }
