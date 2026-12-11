@@ -1,0 +1,20 @@
+openapi-codegen/core/src/main/scala/sttp/tapir/codegen/openapi/models/OpenapiSchemaType.scala
+  h_ae3f3decc5f677 138,141-146,148
+  h_ae3f3decc5f677 139-140
+openapi-codegen/core/src/test/scala/sttp/tapir/codegen/InlineSchemaHoisterSpec.scala
+  h_ae3f3decc5f677 23
+  h_ae3f3decc5f677 22
+openapi-codegen/core/src/main/scala/sttp/tapir/codegen/InlineSchemaHoister.scala
+  h_ae3f3decc5f677 127
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ab9bd198fcba7ff6e148248e63b16174414dbd57",
+  "prompts": {},
+  "humans": {
+    "h_ae3f3decc5f677": {
+      "author": "Hugh Simpson <hsimpson@rzsoftware.com>"
+    }
+  }
+}
