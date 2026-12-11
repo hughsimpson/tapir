@@ -114,7 +114,7 @@ object SecurityGenerator {
          |      withRealm: String => WWWAuthenticateChallenge
          |  ): WWWAuthenticateChallenge = {
          |    val description = s"The environment variable $$envVar, which sets the realm of the security scheme $$scheme,"
-         |    sys.env.get(envVar) match {
+         |    Option(System.getenv(envVar)) match {
          |      case None =>
          |        System.err.println(s"$$description is not set. The default challenge of the scheme is used instead.")
          |        default
