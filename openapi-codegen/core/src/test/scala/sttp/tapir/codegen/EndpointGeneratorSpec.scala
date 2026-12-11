@@ -236,7 +236,7 @@ class EndpointGeneratorSpec extends CompileCheckTestBase {
       ),
       Nil
     )
-    val securityRealms = SecurityGenerator.genSecurityRealms(doc.components.toSeq.flatMap(_.securitySchemes).toMap)
+    val securityChallenges = SecurityGenerator.genSecurityChallenges(doc.components.toSeq.flatMap(_.securitySchemes).toMap)
     val endpointDefs = new EndpointGenerator()
       .endpointDefs(
         doc,
@@ -254,7 +254,7 @@ class EndpointGeneratorSpec extends CompileCheckTestBase {
       )
     val generatedCode = RootGenerator.imports(JsonSerdeLib.Circe) +
       SecurityGenerator.genSecurityTypes(endpointDefs.details.securityWrappers, PackageReuseContext.none) + "\n" +
-      securityRealms + "\n" +
+      securityChallenges + "\n" +
       endpointDefs.endpointDecls(None)
     val bearerChallenge = """sttp.model.headers.WWWAuthenticateChallenge.bearer("my \"realm\"")"""
     generatedCode should include(s".securityIn(auth.bearer[String]($bearerChallenge))")
@@ -264,15 +264,17 @@ class EndpointGeneratorSpec extends CompileCheckTestBase {
     generatedCode should include(s".securityIn(auth.bearer[Option[String]]($bearerChallenge))")
     // a scheme which doesn't declare a realm has the default challenge
     generatedCode should include(".securityIn(auth.bearer[String]())")
-    // a realm which is read from the environment is declared once, and referred to by the endpoints
-    securityRealms should include("""lazy val envBearer: String = fromEnvVar("envBearer", "BEARER_REALM", Some(Set("one", "two")))""")
-    securityRealms should include("""lazy val envBasic: String = fromEnvVar("envBasic", "BASIC_REALM", None)""")
-    generatedCode should include(
-      ".securityIn(auth.bearer[String](sttp.model.headers.WWWAuthenticateChallenge.bearer(SecuritySchemeRealms.envBearer)))"
+    // the challenge of a scheme for which the realm is read from the environment is declared once, and referred to by the endpoints
+    securityChallenges should include(
+      """lazy val envBearer: WWWAuthenticateChallenge = fromEnvVar("envBearer", "BEARER_REALM", Some(Set("one", "two")), """ +
+        "WWWAuthenticateChallenge.bearer)(WWWAuthenticateChallenge.bearer(_))"
     )
-    generatedCode should include(
-      ".securityIn(auth.basic[UsernamePassword](sttp.model.headers.WWWAuthenticateChallenge.basic(SecuritySchemeRealms.envBasic)))"
+    securityChallenges should include(
+      """lazy val envBasic: WWWAuthenticateChallenge = fromEnvVar("envBasic", "BASIC_REALM", None, """ +
+        "WWWAuthenticateChallenge.basic)(WWWAuthenticateChallenge.basic(_))"
     )
+    generatedCode should include(".securityIn(auth.bearer[String](SecuritySchemeChallenges.envBearer))")
+    generatedCode should include(".securityIn(auth.basic[UsernamePassword](SecuritySchemeChallenges.envBasic))")
     generatedCode.shouldCompile()
   }
 

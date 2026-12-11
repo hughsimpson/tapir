@@ -10,7 +10,9 @@ object OpenapiSecuritySchemeType {
   object OpenapiSecuritySchemeRealm {
     case class Fixed(realm: String) extends OpenapiSecuritySchemeRealm
 
-    /** The realm is read from an environment variable by the generated code. If `allowed` is defined, it has to be one of these values. */
+    /** The realm is read from an environment variable by the generated code. If `allowed` is defined, it has to be one of these values.
+      * If the variable isn't set, the default challenge of the scheme is used.
+      */
     case class FromEnvVar(envVar: String, allowed: Option[Seq[String]]) extends OpenapiSecuritySchemeRealm
   }
 
@@ -62,12 +64,14 @@ object OpenapiSecuritySchemeType {
     } yield result
   }
 
+  private val HttpSchemes = Set("bearer", "basic")
+  private def isSupportedHttpScheme(c: HCursor): Boolean =
+    c.get[String]("type").exists(_ == "http") && c.get[String]("scheme").exists(HttpSchemes.contains)
+
   private val HttpDecoder: Decoder[OpenapiSecuritySchemeType] = { (c: HCursor) =>
     for {
       _ <- c.get[String]("type").ensure(DecodingFailure("Given type is not http!", c.history))(_ == "http")
-      scheme <- c
-        .get[String]("scheme")
-        .ensure(DecodingFailure("Only the bearer and basic http schemes are supported", c.history))(s => s == "bearer" || s == "basic")
+      scheme <- c.get[String]("scheme").ensure(DecodingFailure("Given scheme is not bearer or basic!", c.history))(HttpSchemes.contains)
       realm <- decodeRealm(c)
     } yield {
       val decoded: OpenapiSecuritySchemeType =
@@ -121,11 +125,12 @@ object OpenapiSecuritySchemeType {
   }
 
   implicit val OpenapiSecuritySchemeTypeDecoder: Decoder[OpenapiSecuritySchemeType] = {
-    val nonHttpDecoder = List[Decoder[OpenapiSecuritySchemeType]](
+    val otherDecoders = List[Decoder[OpenapiSecuritySchemeType]](
       Decoder[OpenapiSecuritySchemeApiKeyType].widen,
       Decoder[OpenapiSecuritySchemeOAuth2Type].widen
     ).reduceLeft(_ or _)
-    // What's wrong with an http scheme is reported as such, rather than as a failure to decode it as one of the other types of scheme
-    Decoder.instance { c => if (c.get[String]("type").exists(_ == "http")) HttpDecoder(c) else nonHttpDecoder(c) }
+    // What's wrong with the realm of a bearer or basic scheme is reported as such, rather than as a failure to decode the scheme as one
+    // of the other types. Every other scheme is left to the other decoders, as it was before realms could be declared.
+    Decoder.instance { c => if (isSupportedHttpScheme(c)) HttpDecoder(c) else otherDecoders(c) }
   }
 }
