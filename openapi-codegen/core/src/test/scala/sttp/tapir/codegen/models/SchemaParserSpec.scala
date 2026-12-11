@@ -18,7 +18,8 @@ import sttp.tapir.codegen.openapi.models.OpenapiSchemaType.{
 import sttp.tapir.codegen.openapi.models.OpenapiSecuritySchemeType.{
   OpenapiSecuritySchemeApiKeyType,
   OpenapiSecuritySchemeBasicType,
-  OpenapiSecuritySchemeBearerType
+  OpenapiSecuritySchemeBearerType,
+  OpenapiSecuritySchemeRealm
 }
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
@@ -247,11 +248,45 @@ class SchemaParserSpec extends AnyFlatSpec with Matchers with Checkers {
       OpenapiComponent(
         Map(),
         Map(
-          "httpAuthBearer" -> OpenapiSecuritySchemeBearerType(Some("bearer realm")),
-          "httpAuthBasic" -> OpenapiSecuritySchemeBasicType(Some("basic realm"))
+          "httpAuthBearer" -> OpenapiSecuritySchemeBearerType(Some(OpenapiSecuritySchemeRealm.Fixed("bearer realm"))),
+          "httpAuthBasic" -> OpenapiSecuritySchemeBasicType(Some(OpenapiSecuritySchemeRealm.Fixed("basic realm")))
         )
       )
     )
+  }
+
+  private def parseSecurityScheme(extensions: Seq[String]): Either[String, OpenapiSecuritySchemeType] = {
+    val yaml = (Seq("securitySchemes:", "  httpAuth:", "    type: http", "    scheme: bearer") ++ extensions.map("    " + _)).mkString("\n")
+    parser
+      .parse(yaml)
+      .leftMap(err => err: Error)
+      .flatMap(_.as[OpenapiComponent])
+      .map(_.securitySchemes("httpAuth"))
+      .leftMap(_.getMessage)
+  }
+
+  private val realmKey = "x-tapir-codegen-security-scheme-realm"
+  private val realmEnvVarKey = "x-tapir-codegen-security-scheme-realm-env-var"
+
+  it should "parse the environment variable from which the realm of a security scheme is read" in {
+    parseSecurityScheme(Seq(s"$realmEnvVarKey: AUTH_REALM")) shouldBe Right(
+      OpenapiSecuritySchemeBearerType(Some(OpenapiSecuritySchemeRealm.FromEnvVar("AUTH_REALM", None)))
+    )
+    // where the realm is a list, it's the values which the environment variable is allowed to have
+    parseSecurityScheme(Seq(s"$realmEnvVarKey: AUTH_REALM", s"$realmKey: [one, two]")) shouldBe Right(
+      OpenapiSecuritySchemeBearerType(Some(OpenapiSecuritySchemeRealm.FromEnvVar("AUTH_REALM", Some(Seq("one", "two")))))
+    )
+  }
+
+  it should "reject realms of security schemes which are declared inconsistently" in {
+    def failure(extensions: String*): String =
+      parseSecurityScheme(extensions).fold(identity, scheme => fail(s"Expected a failure, but parsed $scheme"))
+
+    failure(s"$realmEnvVarKey: AUTH_REALM", s"$realmKey: one") should include(s"$realmEnvVarKey cannot be declared where")
+    failure(s"$realmKey: [one, two]") should include(s"$realmEnvVarKey has to be declared where")
+    failure(s"$realmEnvVarKey: AUTH_REALM", s"$realmKey: []") should include("cannot be an empty list")
+    failure(s"$realmEnvVarKey: AUTH-REALM") should include("has to be a legal name for an environment variable")
+    failure(s"$realmKey: 1") should include("must be a string, or a list of strings")
   }
 
   it should "parse basic-response (array) yaml" in {

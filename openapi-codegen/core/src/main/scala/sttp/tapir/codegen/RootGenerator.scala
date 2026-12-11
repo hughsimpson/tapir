@@ -309,6 +309,10 @@ object RootGenerator {
       |""".stripMargin
 
     val securityTypes = SecurityGenerator.genSecurityTypes(securityWrappers, packageReuse)
+    val securityRealms = SecurityGenerator.genSecurityRealms(doc.components.map(_.securitySchemes).getOrElse(Map.empty)) match {
+      case ""     => ""
+      case realms => "\n" + indent(2)(realms)
+    }
     val byteStringDecl =
       if (packageReuse.reusedSchemas.nonEmpty)
         s"type ByteString = ${packageReuse.depPkg}.$objName.ByteString"
@@ -342,7 +346,7 @@ object RootGenerator {
         |${indent(2)(imports(normalisedJsonLib) + extraImports + maybeModelImport)}
         |
         |${indent(2)(customTypes)}
-        |${indent(2)(securityTypes)}
+        |${indent(2)(securityTypes)}$securityRealms
         |${indent(2)(queryParamSupport)}
         |  implicit class RichBody[A, T](bod: EndpointIO.Body[A, T]) {
         |    def widenBody[TT >: T]: EndpointIO.Body[A, TT] = bod.map(_.asInstanceOf[TT])(_.asInstanceOf[T])

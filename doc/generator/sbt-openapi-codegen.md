@@ -106,6 +106,12 @@ Supported specifications are:
   which is used as the realm of the `WWW-Authenticate` challenge of the generated auth input, e.g.
   `auth.bearer[String](WWWAuthenticateChallenge.bearer("my realm"))`. If several schemes of the same type are read by a
   single input, the realm is only used if those schemes don't declare differing realms.
+- x-tapir-codegen-security-scheme-realm-env-var: supported on `http` security schemes. This is the name of an environment
+  variable, from which the realm is read by the generated code, so that it can differ between environments. It's read
+  when an endpoint which uses the scheme is first referred to, and it is an error for the variable not to be set. It
+  cannot be combined with a x-tapir-codegen-security-scheme-realm which is a string. It can be combined with one which
+  is a list of strings: these are then the realms which are permitted, and it is an error for the variable to have any
+  other value.
 - x-tapir-codegen-directives: supported on openapi operations. This is an array of string flags. Supported values are:
 
 ```{eval-rst}

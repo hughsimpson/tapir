@@ -3,10 +3,19 @@ package sttp.tapir.codegen.openapi.models
 sealed trait OpenapiSecuritySchemeType
 
 object OpenapiSecuritySchemeType {
-  // The realm is not part of the openapi specification of a security scheme; it's read from an extension, and is used for the challenge
-  // that's returned if the credentials are missing
-  case class OpenapiSecuritySchemeBearerType(realm: Option[String] = None) extends OpenapiSecuritySchemeType
-  case class OpenapiSecuritySchemeBasicType(realm: Option[String] = None) extends OpenapiSecuritySchemeType
+  /** The realm of an http security scheme, which is used for the challenge that's returned if the credentials are missing. This is not
+    * part of the openapi specification of a security scheme; it's read from extensions.
+    */
+  sealed trait OpenapiSecuritySchemeRealm
+  object OpenapiSecuritySchemeRealm {
+    case class Fixed(realm: String) extends OpenapiSecuritySchemeRealm
+
+    /** The realm is read from an environment variable by the generated code. If `allowed` is defined, it has to be one of these values. */
+    case class FromEnvVar(envVar: String, allowed: Option[Seq[String]]) extends OpenapiSecuritySchemeRealm
+  }
+
+  case class OpenapiSecuritySchemeBearerType(realm: Option[OpenapiSecuritySchemeRealm] = None) extends OpenapiSecuritySchemeType
+  case class OpenapiSecuritySchemeBasicType(realm: Option[OpenapiSecuritySchemeRealm] = None) extends OpenapiSecuritySchemeType
   case class OpenapiSecuritySchemeApiKeyType(in: String, name: String) extends OpenapiSecuritySchemeType
   case class OpenapiSecuritySchemeOAuth2Type(flows: Map[OAuth2FlowType.OAuth2FlowType, OAuth2Flow]) extends OpenapiSecuritySchemeType
 
@@ -20,24 +29,50 @@ object OpenapiSecuritySchemeType {
   import cats.implicits._
 
   private val realmKey = s"x-${GenerationDirectives.securitySchemeRealmKey}"
+  private val realmEnvVarKey = s"x-${GenerationDirectives.securitySchemeRealmEnvVarKey}"
+  private val legalEnvVarName = "[a-zA-Z_][a-zA-Z0-9_]*"
 
-  private implicit val BearerTypeDecoder: Decoder[OpenapiSecuritySchemeBearerType] = { (c: HCursor) =>
+  private def decodeRealm(c: HCursor): Decoder.Result[Option[OpenapiSecuritySchemeRealm]] = {
+    def fail(message: String): Decoder.Result[Option[OpenapiSecuritySchemeRealm]] = Left(DecodingFailure(message, c.history))
+    // The realm is declared either as a string, or as a list of the realms which are permitted
+    type Declared = Option[Either[String, Seq[String]]]
+    val realmCursor = c.downField(realmKey)
+    val declared: Decoder.Result[Declared] =
+      if (realmCursor.failed) Right(None)
+      else {
+        val single: Decoder.Result[Declared] = realmCursor.as[String].map(realm => Some(Left(realm)))
+        val several: Decoder.Result[Declared] = realmCursor.as[Seq[String]].map(realms => Some(Right(realms)))
+        single.orElse(several).left.map(_ => DecodingFailure(s"$realmKey must be a string, or a list of strings", c.history))
+      }
+    def combine(realm: Declared, envVar: Option[String]): Decoder.Result[Option[OpenapiSecuritySchemeRealm]] =
+      (realm, envVar) match {
+        case (None, None)                                       => Right(None)
+        case (Some(Left(fixed)), None)                          => Right(Some(OpenapiSecuritySchemeRealm.Fixed(fixed)))
+        case (Some(Left(_)), Some(_))                           => fail(s"$realmEnvVarKey cannot be declared where $realmKey is a string")
+        case (Some(Right(_)), None)                             => fail(s"$realmEnvVarKey has to be declared where $realmKey is a list")
+        case (Some(Right(allowed)), Some(_)) if allowed.isEmpty => fail(s"$realmKey cannot be an empty list")
+        case (_, Some(name)) if !name.matches(legalEnvVarName)  =>
+          fail(s"$realmEnvVarKey has to be a legal name for an environment variable, but is '$name'")
+        case (_, Some(name)) => Right(Some(OpenapiSecuritySchemeRealm.FromEnvVar(name, realm.flatMap(_.toOption))))
+      }
     for {
-      _ <- c.get[String]("type").ensure(DecodingFailure("Given type is not http!", c.history))(_ == "http")
-      _ <- c.get[String]("scheme").ensure(DecodingFailure("Given scheme is not bearer!", c.history))(_ == "bearer")
-      realm <- c.get[Option[String]](realmKey)
-    } yield {
-      OpenapiSecuritySchemeBearerType(realm)
-    }
+      realm <- declared
+      envVar <- c.get[Option[String]](realmEnvVarKey)
+      result <- combine(realm, envVar)
+    } yield result
   }
 
-  private implicit val BasicTypeDecoder: Decoder[OpenapiSecuritySchemeBasicType] = { (c: HCursor) =>
+  private val HttpDecoder: Decoder[OpenapiSecuritySchemeType] = { (c: HCursor) =>
     for {
       _ <- c.get[String]("type").ensure(DecodingFailure("Given type is not http!", c.history))(_ == "http")
-      _ <- c.get[String]("scheme").ensure(DecodingFailure("Given scheme is not basic!", c.history))(_ == "basic")
-      realm <- c.get[Option[String]](realmKey)
+      scheme <- c
+        .get[String]("scheme")
+        .ensure(DecodingFailure("Only the bearer and basic http schemes are supported", c.history))(s => s == "bearer" || s == "basic")
+      realm <- decodeRealm(c)
     } yield {
-      OpenapiSecuritySchemeBasicType(realm)
+      val decoded: OpenapiSecuritySchemeType =
+        if (scheme == "bearer") OpenapiSecuritySchemeBearerType(realm) else OpenapiSecuritySchemeBasicType(realm)
+      decoded
     }
   }
 
@@ -85,11 +120,12 @@ object OpenapiSecuritySchemeType {
     }
   }
 
-  implicit val OpenapiSecuritySchemeTypeDecoder: Decoder[OpenapiSecuritySchemeType] =
-    List[Decoder[OpenapiSecuritySchemeType]](
-      Decoder[OpenapiSecuritySchemeBearerType].widen,
-      Decoder[OpenapiSecuritySchemeBasicType].widen,
+  implicit val OpenapiSecuritySchemeTypeDecoder: Decoder[OpenapiSecuritySchemeType] = {
+    val nonHttpDecoder = List[Decoder[OpenapiSecuritySchemeType]](
       Decoder[OpenapiSecuritySchemeApiKeyType].widen,
       Decoder[OpenapiSecuritySchemeOAuth2Type].widen
     ).reduceLeft(_ or _)
+    // What's wrong with an http scheme is reported as such, rather than as a failure to decode it as one of the other types of scheme
+    Decoder.instance { c => if (c.get[String]("type").exists(_ == "http")) HttpDecoder(c) else nonHttpDecoder(c) }
+  }
 }
