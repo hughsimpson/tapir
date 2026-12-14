@@ -137,10 +137,6 @@ object TapirGeneratedEndpoints {
     foo: String,
     bar: Option[java.util.UUID] = None
   )
-  case class GetForceEagerResponse (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
   case class GetForceStreamingRequest (
     foo: String,
     bar: Option[java.util.UUID] = None
@@ -183,10 +179,6 @@ object TapirGeneratedEndpoints {
   case class ObjectWithInlineEnum2 (
     inlineEnum: ObjectWithInlineEnum2InlineEnum
   ) extends AnyObjectWithInlineEnum
-  case class PatchForceEagerRequest (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
   case class PatchForceEagerResponse (
     foo: String,
     bar: Option[java.util.UUID] = None
@@ -220,14 +212,6 @@ object TapirGeneratedEndpoints {
     bar: Option[java.util.UUID] = None
   )
   case class PostInlineSimpleObjectResponse (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
-  case class PutForceEagerRequest (
-    foo: String,
-    bar: Option[java.util.UUID] = None
-  )
-  case class PutForceEagerResponse (
     foo: String,
     bar: Option[java.util.UUID] = None
   )

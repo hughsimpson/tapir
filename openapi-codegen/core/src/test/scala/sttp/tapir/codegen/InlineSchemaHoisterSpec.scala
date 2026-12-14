@@ -278,6 +278,75 @@ class InlineSchemaHoisterSpec extends AnyFlatSpec with Matchers {
     responses("202") shouldBe ref("GetPetsResponse202")
   }
 
+  // an endpoint for which the request, the successful response and the error response each declare an object inline
+  private def bodiesYaml(contentType: String, directives: Seq[String] = Nil) = {
+    val declaredDirectives =
+      if (directives.isEmpty) ""
+      else ("      x-tapir-codegen-directives:" +: directives.map("        - " + _)).mkString("\n")
+    s"""openapi: 3.1.0
+       |info:
+       |  title: reports
+       |  version: '1.0'
+       |paths:
+       |  /reports:
+       |    post:
+       |      operationId: createReport
+       |$declaredDirectives
+       |      requestBody:
+       |        content:
+       |          $contentType:
+       |            schema:
+       |              type: object
+       |              properties:
+       |                name:
+       |                  type: string
+       |      responses:
+       |        '200':
+       |          description: created
+       |          content:
+       |            $contentType:
+       |              schema:
+       |                type: object
+       |                properties:
+       |                  id:
+       |                    type: string
+       |        '400':
+       |          description: invalid
+       |          content:
+       |            $contentType:
+       |              schema:
+       |                type: object
+       |                properties:
+       |                  message:
+       |                    type: string
+       |""".stripMargin
+  }
+
+  it should "only hoist the schema of a body if the type of the body is derived from it" in {
+    def hoisted(contentType: String, directives: String*): Set[String] = schemasOf(hoist(bodiesYaml(contentType, directives))).keySet
+    val (request, response, err) = ("CreateReportRequest", "CreateReportResponse", "CreateReportErr")
+
+    hoisted("application/json") shouldBe Set(request, response, err)
+    hoisted("application/json", "json-body-as-string") shouldBe Set.empty
+    // text is a string, whatever its schema
+    hoisted("text/plain") shouldBe Set.empty
+    // any other content type is streamed unless it's an error, and the schema of a streamed body is used
+    hoisted("text/csv") shouldBe Set(request, response)
+    hoisted("text/csv", "force-eager") shouldBe Set.empty
+    hoisted("text/csv", "force-req-body-eager") shouldBe Set(response)
+    hoisted("text/csv", "force-resp-body-eager") shouldBe Set(request)
+    hoisted("text/plain", "force-streaming") shouldBe Set(request, response)
+  }
+
+  it should "leave the schema of a body as it was if the type of the body isn't derived from it" in {
+    val yaml = bodiesYaml("text/plain")
+    val (request, responses) = bodiesOf(hoist(yaml))
+    val (originalRequest, originalResponses) = bodiesOf(parse(yaml))
+    request shouldBe originalRequest
+    responses shouldBe originalResponses
+    request.head shouldBe a[OpenapiSchemaObject]
+  }
+
   private def conflictingYaml(declaredValues: String) =
     s"""openapi: 3.1.0
        |info:

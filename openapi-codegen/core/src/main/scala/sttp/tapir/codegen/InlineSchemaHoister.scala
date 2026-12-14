@@ -1,5 +1,7 @@
 package sttp.tapir.codegen
 
+import sttp.tapir.codegen.endpoints.{InAndOutComponents, Position}
+import sttp.tapir.codegen.endpoints.Position.Position
 import sttp.tapir.codegen.openapi.models.OpenapiComponent
 import sttp.tapir.codegen.openapi.models.OpenapiModels.{
   OpenapiDocument,
@@ -23,7 +25,7 @@ import sttp.tapir.codegen.openapi.models.OpenapiSchemaType.{
   OpenapiSchemaOneOf,
   OpenapiSchemaRef
 }
-import sttp.tapir.codegen.util.{NameHelpers, NameValidation}
+import sttp.tapir.codegen.util.{ContentTypes, NameHelpers, NameValidation}
 
 import scala.collection.mutable
 import scala.util.Try
@@ -72,6 +74,9 @@ object RefPath {
   *
   * If the name derived for an inline schema is already taken by a different schema then generation fails, and one of the two needs to be
   * given an explicit name in the document.
+  *
+  * The schema of a body is only hoisted if the endpoint generator derives the type of the body from it. A body which is read as text or
+  * as bytes is left as it was, since no type is generated for it whatever its schema declares.
   */
 object InlineSchemaHoister {
 
@@ -170,17 +175,18 @@ object InlineSchemaHoister {
       path.copy(methods = path.methods.map(m => walkMethod(m.name(path.url).capitalize, m)))
 
     private def walkMethod(endpointName: String, method: OpenapiPathMethod): OpenapiPathMethod = {
-      val requestBody = method.requestBody.map(walkRequestBody(endpointName + "Request", _))
+      val directives = method.tapirCodegenDirectives
+      val requestBody = method.requestBody.map(walkRequestBody(endpointName + "Request", directives, _))
       // successful responses and error responses are named separately, as they are grouped separately by the endpoint generator
       val resolvedResponses = method.responses.map(r => r -> resolveResponse(r))
-      def namesFor(suffix: String, include: String => Boolean): Map[(String, String), String] = {
+      def namesFor(suffix: String, position: Position, include: String => Boolean): Map[(String, String), String] = {
         val bodies = resolvedResponses
           .flatMap(_._2)
           .filter(r => include(r.code))
-          .flatMap(r => inlineBodies(r.code, r.content.map(c => c.contentType -> c.schema)))
+          .flatMap(r => inlineBodies(r.code, position, directives, r.content.map(c => c.contentType -> c.schema)))
         names(endpointName + suffix, bodies)
       }
-      val responseNames = namesFor("Response", isOkStatus) ++ namesFor("Err", isErrorStatus)
+      val responseNames = namesFor("Response", Position.Response, isOkStatus) ++ namesFor("Err", Position.Err, isErrorStatus)
       val responses = resolvedResponses.map { case (original, maybeResolved) =>
         maybeResolved match {
           case Some(resolved) if resolved.content.exists(c => responseNames.contains((resolved.code, c.contentType))) =>
@@ -197,10 +203,10 @@ object InlineSchemaHoister {
       method.copy(requestBody = requestBody, responses = responses)
     }
 
-    private def walkRequestBody(baseName: String, original: OpenapiRequestBody): OpenapiRequestBody = {
+    private def walkRequestBody(baseName: String, directives: Set[String], original: OpenapiRequestBody): OpenapiRequestBody = {
       val maybeResolved = resolveRequestBody(original)
       val namesByContentType = maybeResolved.toSeq
-        .flatMap(r => names(baseName, inlineBodies("", r.content.map(c => c.contentType -> c.schema))))
+        .flatMap(r => names(baseName, inlineBodies("", Position.Request, directives, r.content.map(c => c.contentType -> c.schema))))
         .map { case ((_, contentType), name) => contentType -> name }
         .toMap
       maybeResolved match {
@@ -226,10 +232,21 @@ object InlineSchemaHoister {
       case ref: OpenapiResponseRef  => Try(ref.resolve(doc)).toOption
     }
 
-    private def inlineBodies(code: String, schemasByContentType: Seq[(String, OpenapiSchemaType)]): Seq[InlineBody] =
+    /** The bodies of a request, or of a response, which declare a schema inline that the endpoint generator derives a type from. */
+    private def inlineBodies(
+        code: String,
+        position: Position,
+        directives: Set[String],
+        schemasByContentType: Seq[(String, OpenapiSchemaType)]
+    ): Seq[InlineBody] = {
+      // As the endpoint generator has it: where there's a choice of content types, they're all read eagerly if any of them is
+      val defaultEager = schemasByContentType.size > 1 && schemasByContentType.exists { case (ct, _) => ContentTypes.isEager(ct) }
       schemasByContentType.collect {
-        case (contentType, schema) if containsInlineDeclaration(schema) => InlineBody(code, contentType, schema)
+        case (contentType, schema)
+            if containsInlineDeclaration(schema) && InAndOutComponents.usesBodySchema(contentType, position, defaultEager, directives) =>
+          InlineBody(code, contentType, schema)
       }
+    }
 
     /** The names of the schemas for a group of bodies which would by default share `baseName`, by status code and content type. They do
       * share it if they declare the same schema. Otherwise the names are qualified by as much as is needed to tell them apart.

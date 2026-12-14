@@ -60,6 +60,38 @@ object InAndOutComponents {
   private def mkWrapTypeHelper(representAsSome: Boolean, position: Position)(s: String): String =
     if (representAsSome && position != Position.Request) s"Option[$s]" else s
 
+  private def isStreaming(position: Position, tapirCodegenDirectives: Set[String]): Boolean =
+    (tapirCodegenDirectives.contains(forceStreaming) && position != Err) ||
+      (tapirCodegenDirectives.contains(forceReqStreaming) && position == Request) ||
+      (tapirCodegenDirectives.contains(forceRespStreaming) && position == Response)
+
+  private def isEager(position: Position, defaultEager: Boolean, tapirCodegenDirectives: Set[String]): Boolean =
+    !isStreaming(position, tapirCodegenDirectives) && (defaultEager ||
+      position == Err ||
+      (tapirCodegenDirectives.contains(forceEager) && position != Err) ||
+      (tapirCodegenDirectives.contains(forceReqEager) && position == Request) ||
+      (tapirCodegenDirectives.contains(forceRespEager) && position == Response))
+
+  /** Whether [[contentTypeMapper]] derives the type of a body from its schema. If it doesn't then the body is text or bytes, whatever its
+    * schema declares, and no type needs to be generated for the schema. The cases here have to be kept in step with those of
+    * [[contentTypeMapper]].
+    *
+    * Which xml library is in use isn't taken into account: the schema of an xml body is taken to be used even if there is none.
+    */
+  private[codegen] def usesBodySchema(
+      contentType: String,
+      position: Position,
+      defaultEager: Boolean,
+      tapirCodegenDirectives: Set[String]
+  ): Boolean =
+    isStreaming(position, tapirCodegenDirectives) || (contentType match {
+      case "text/plain" | "text/html"    => false
+      case ct if ContentTypes.isXml(ct)  => true
+      case ct if ContentTypes.isJson(ct) => !tapirCodegenDirectives.contains(jsonBodyAsString)
+      case "multipart/form-data"         => true
+      case _                             => !isEager(position, defaultEager, tapirCodegenDirectives)
+    })
+
   private[endpoints] def contentTypeMapper(
       contentType: String,
       schema: OpenapiSchemaType,
@@ -91,14 +123,8 @@ object InAndOutComponents {
         .getOrElse("")
     }
     def v(r: Boolean) = vRef(schema, r)
-    val streaming = (tapirCodegenDirectives.contains(forceStreaming) && position != Err) ||
-      (tapirCodegenDirectives.contains(forceReqStreaming) && position == Request) ||
-      (tapirCodegenDirectives.contains(forceRespStreaming) && position == Response)
-    val eager = !streaming && (defaultEager ||
-      position == Err ||
-      (tapirCodegenDirectives.contains(forceEager) && position != Err) ||
-      (tapirCodegenDirectives.contains(forceReqEager) && position == Request) ||
-      (tapirCodegenDirectives.contains(forceRespEager) && position == Response))
+    val streaming = isStreaming(position, tapirCodegenDirectives)
+    val eager = isEager(position, defaultEager, tapirCodegenDirectives)
     def mkMapContentType(i: String, t: String) = MappedContentType(wrapHelper(i), wrapTypeHelper(t))
     contentType match {
       case any if streaming =>
