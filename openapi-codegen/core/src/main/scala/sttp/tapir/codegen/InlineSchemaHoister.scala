@@ -111,20 +111,28 @@ object InlineSchemaHoister {
   private class Hoisting(doc: OpenapiDocument, declared: Map[String, OpenapiAnnotatedSchema]) {
     val hoisted: mutable.LinkedHashMap[String, OpenapiAnnotatedSchema] = mutable.LinkedHashMap.empty
 
-    private def register(path: RefPath, schema: OpenapiSchemaType): OpenapiSchemaRef = {
+    /** @param asDeclared
+      *   the inline declaration, as it is in the document
+      * @param walked
+      *   the inline declaration, with whatever is declared inline inside it replaced by references
+      */
+    private def register(path: RefPath, asDeclared: OpenapiSchemaType, walked: OpenapiSchemaType): OpenapiSchemaRef = {
       val name = path.name
-      declared.get(name).orElse(hoisted.get(name)) match {
+      // A schema declared under this name is compared as it is in the document, as it may not have been walked yet. If the two are the
+      // same there, then they are the same once walked, as whatever is declared inside them is given the same names.
+      val alreadyDeclared = declared.get(name).map(_.`type` == asDeclared).orElse(hoisted.get(name).map(_.`type` == walked))
+      alreadyDeclared match {
         // the same schema is already declared under this name, so the declarations can share it
-        case Some(existing) if existing.`type` == schema => ()
-        case Some(_)                                     =>
+        case Some(true)  => ()
+        case Some(false) =>
           throw new IllegalArgumentException(
             s"Cannot name the schema declared inline at $path: the name '$name' is already taken by a different schema. " +
               "Declare one of the two under components/schemas, with a name of its own."
           )
-        case None => hoisted.update(name, OpenapiAnnotatedSchema(schema, None))
+        case None => hoisted.update(name, OpenapiAnnotatedSchema(walked, None))
       }
       // The reference keeps the nullability of the declaration it stands in for
-      OpenapiSchemaRef.nullableInline(path.ref, schema.nullable)
+      OpenapiSchemaRef.nullableInline(path.ref, walked.nullable)
     }
 
     private def walkProperties(
@@ -138,9 +146,9 @@ object InlineSchemaHoister {
 
     /** Replaces the schema found at `path` with a reference, if it's an inline declaration. Otherwise descends into it. */
     def walk(path: RefPath, schema: OpenapiSchemaType): OpenapiSchemaType = schema match {
-      case o: OpenapiSchemaObject          => register(path, o.copy(properties = walkProperties(path, o.properties)))
-      case e: OpenapiSchemaEnum            => register(path, e)
-      case o: OpenapiSchemaOneOf           => register(path, o)
+      case o: OpenapiSchemaObject          => register(path, o, o.copy(properties = walkProperties(path, o.properties)))
+      case e: OpenapiSchemaEnum            => register(path, e, e)
+      case o: OpenapiSchemaOneOf           => register(path, o, o)
       case a: OpenapiSchemaArray           => a.copy(items = walk(path / "item", a.items))
       case m: OpenapiSchemaMap             => m.copy(items = walk(path / "item", m.items))
       case OpenapiSchemaAllOf(Seq(single)) => OpenapiSchemaAllOf(Seq(walk(path, single)))

@@ -306,6 +306,43 @@ class InlineSchemaHoisterSpec extends AnyFlatSpec with Matchers {
     objectAt(schemas, "Order").properties("status").`type` shouldBe ref("OrderStatus")
   }
 
+  it should "share a declared schema which itself declares a schema inline" in {
+    val schemas = schemasOf(
+      hoist(
+        """openapi: 3.1.0
+          |info:
+          |  title: orders
+          |  version: '1.0'
+          |paths: {}
+          |components:
+          |  schemas:
+          |    Order:
+          |      type: object
+          |      properties:
+          |        customer:
+          |          type: object
+          |          properties:
+          |            address:
+          |              type: object
+          |              properties:
+          |                city:
+          |                  type: string
+          |    OrderCustomer:
+          |      type: object
+          |      properties:
+          |        address:
+          |          type: object
+          |          properties:
+          |            city:
+          |              type: string
+          |""".stripMargin
+      )
+    )
+    schemas.keySet shouldBe Set("Order", "OrderCustomer", "OrderCustomerAddress")
+    objectAt(schemas, "Order").properties("customer").`type` shouldBe ref("OrderCustomer")
+    objectAt(schemas, "OrderCustomer").properties("address").`type` shouldBe ref("OrderCustomerAddress")
+  }
+
   it should "fail if the name of an inline declaration is taken by a different schema" in {
     val thrown = the[IllegalArgumentException] thrownBy hoist(conflictingYaml("        - pending"))
     thrown.getMessage should include("Order/status")
