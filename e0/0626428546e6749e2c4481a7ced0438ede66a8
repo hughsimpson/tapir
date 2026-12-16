@@ -1,0 +1,34 @@
+openapi-codegen/core/src/main/scala/sttp/tapir/codegen/InlineSchemaHoister.scala
+  h_ae3f3decc5f677 3-6,11,13,61-63,87,90,99-118,125-130,132-135,137-138,143,146,160-162,184-185,188-189,193,196-197,214,217,238,244,246-248,250-252,255,258
+  h_ae3f3decc5f677 8,10,18-24,45-60,64,79,81,93-96,150-152,163-164,166,174-176,204,225,236,241,245,249,254,256,261-262
+openapi-codegen/core/src/main/scala/sttp/tapir/codegen/endpoints/InAndOutComponents.scala
+  h_ae3f3decc5f677 63-69,73-76,108-109
+  h_ae3f3decc5f677 70-72
+openapi-codegen/core/src/test/scala/sttp/tapir/codegen/InlineSchemaHoisterSpec.scala
+  h_ae3f3decc5f677 281-349,378-414
+openapi-codegen/sbt-plugin/src/sbt-test/sbt-openapi-codegen/nifi_test/ExpectedModelPackage.scala.txt
+  h_ae3f3decc5f677 5,12,31,40,44-45,49-50,62-63,67,71-72,76,80,84-85
+openapi-codegen/sbt-plugin/src/sbt-test/sbt-openapi-codegen/oneOf-json-roundtrip-zio/Expected.scala.txt
+  h_ae3f3decc5f677 138,160,168,179,186
+openapi-codegen/sbt-plugin/src/sbt-test/sbt-openapi-codegen/oneOf-json-roundtrip/Expected.scala.txt
+  h_ae3f3decc5f677 328,611,632
+openapi-codegen/sbt-plugin/src/sbt-test/sbt-openapi-codegen/oneOf-json-roundtrip_jsoniter/Expected.scala.txt
+  h_ae3f3decc5f677 12,26,28,93,96,118,238,242,252,261,265,272,277,293,309,330,338,345,354,363,372,382,391,408,419,427,439,448,469,478,487,495,503,514,518,520
+openapi-codegen/sbt-plugin/src/sbt-test/sbt-openapi-codegen/oneOf-json-roundtrip_jsoniter/ExpectedJsonSerdes.scala.txt
+  h_ae3f3decc5f677 13,27,33,35,37,40,61,85,91,112,124,130,146,188
+openapi-codegen/sbt-plugin/src/sbt-test/sbt-openapi-codegen/oneOf-json-roundtrip_scala3/Expected.scala.txt
+  h_ae3f3decc5f677 11,21-22,90,92,157,183,191,203,211,219,227,235,245,257,280,287,299,308-309,311-312,315,348
+openapi-codegen/sbt-plugin/src/sbt-test/sbt-openapi-codegen/petstore/ExpectedXmlSerdes.scala.txt
+  h_ae3f3decc5f677 118,126,141,160,164
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e00626428546e6749e2c4481a7ced0438ede66a8",
+  "prompts": {},
+  "humans": {
+    "h_ae3f3decc5f677": {
+      "author": "Hugh Simpson <hsimpson@rzsoftware.com>"
+    }
+  }
+}
