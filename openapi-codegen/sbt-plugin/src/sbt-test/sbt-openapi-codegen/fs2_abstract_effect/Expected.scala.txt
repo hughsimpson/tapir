@@ -1,0 +1,139 @@
+
+package sttp.tapir.generated
+
+object TapirGeneratedEndpoints {
+
+  import sttp.tapir._
+  import sttp.tapir.model._
+  import sttp.tapir.generic.auto._
+  import sttp.tapir.json.circe._
+  import io.circe.generic.semiauto._
+
+  import TapirGeneratedEndpointsSchemas._
+
+  case class `application/zipCodecFormat`() extends CodecFormat {
+    override val mediaType: sttp.model.MediaType = sttp.model.MediaType.unsafeApply(mainType = "application", subType = "zip")
+  }
+
+  case class CommaSeparatedValues[T](values: List[T])
+  case class ExplodedValues[T](values: List[T])
+  trait ExtraParamSupport[T] {
+    def decode(s: String): sttp.tapir.DecodeResult[T]
+    def encode(t: T): String
+  }
+  implicit def makePathCodecFromSupport[T](implicit support: ExtraParamSupport[T]): sttp.tapir.Codec[String, T, sttp.tapir.CodecFormat.TextPlain] = {
+    sttp.tapir.Codec.string.mapDecode(support.decode)(support.encode)
+  }
+  implicit def makeQueryCodecFromSupport[T](implicit support: ExtraParamSupport[T]): sttp.tapir.Codec[List[String], T, sttp.tapir.CodecFormat.TextPlain] = {
+    sttp.tapir.Codec.listHead[String, String, sttp.tapir.CodecFormat.TextPlain]
+      .mapDecode(support.decode)(support.encode)
+  }
+  implicit def makeQueryOptCodecFromSupport[T](implicit support: ExtraParamSupport[T]): sttp.tapir.Codec[List[String], Option[T], sttp.tapir.CodecFormat.TextPlain] = {
+    sttp.tapir.Codec.listHeadOption[String, String, sttp.tapir.CodecFormat.TextPlain]
+      .mapDecode(maybeV => DecodeResult.sequence(maybeV.toSeq.map(support.decode)).map(_.headOption))(_.map(support.encode))
+  }
+  implicit def makeUnexplodedQuerySeqCodecFromListHead[T](implicit support: sttp.tapir.Codec[List[String], T, sttp.tapir.CodecFormat.TextPlain]): sttp.tapir.Codec[List[String], CommaSeparatedValues[T], sttp.tapir.CodecFormat.TextPlain] = {
+    sttp.tapir.Codec.listHead[String, String, sttp.tapir.CodecFormat.TextPlain]
+      .mapDecode(values => DecodeResult.sequence(values.split(',').toSeq.map(e => support.rawDecode(List(e)))).map(s => CommaSeparatedValues(s.toList)))(_.values.flatMap(support.encode).mkString(","))
+  }
+  implicit def makeUnexplodedQueryOptSeqCodecFromListHead[T](implicit support: sttp.tapir.Codec[List[String], T, sttp.tapir.CodecFormat.TextPlain]): sttp.tapir.Codec[List[String], Option[CommaSeparatedValues[T]], sttp.tapir.CodecFormat.TextPlain] = {
+    sttp.tapir.Codec.listHeadOption[String, String, sttp.tapir.CodecFormat.TextPlain]
+      .mapDecode{
+        case None => DecodeResult.Value(None)
+        case Some(values) => DecodeResult.sequence(values.split(',').toSeq.map(e => support.rawDecode(List(e)))).map(r => Some(CommaSeparatedValues(r.toList)))
+      }(_.map(_.values.flatMap(support.encode).mkString(",")))
+  }
+  implicit def makeExplodedQuerySeqCodecFromListSeq[T](implicit support: sttp.tapir.Codec[List[String], List[T], sttp.tapir.CodecFormat.TextPlain]): sttp.tapir.Codec[List[String], ExplodedValues[T], sttp.tapir.CodecFormat.TextPlain] = {
+    support.mapDecode(l => DecodeResult.Value(ExplodedValues(l)))(_.values)
+  }
+  implicit class RichBody[A, T](bod: EndpointIO.Body[A, T]) {
+    def widenBody[TT >: T]: EndpointIO.Body[A, TT] = bod.map(_.asInstanceOf[TT])(_.asInstanceOf[T])
+  }
+  implicit class RichStreamBody[A, T, R](bod: sttp.tapir.StreamBodyIO[A, T, R]) {
+    def widenBody[TT >: T]: sttp.tapir.StreamBodyIO[A, TT, R] = bod.map(_.asInstanceOf[TT])(_.asInstanceOf[T])
+  }
+  type ByteString <: Array[Byte]
+  implicit def toByteString(ba: Array[Byte]): ByteString = ba.asInstanceOf[ByteString]
+
+  sealed trait UploadFileBodyIn[F[_]] extends Product with java.io.Serializable
+  case class UploadFileBody0In[F[_]](value: fs2.Stream[F, Byte]) extends UploadFileBodyIn[F]
+  case class UploadFileBody1In[F[_]](value: fs2.Stream[F, Byte]) extends UploadFileBodyIn[F]
+
+  sealed trait UploadFileBodyOut[F[_]] extends Product with java.io.Serializable {
+    def `application/octet-stream`: () => fs2.Stream[F, Byte] = () => throw new RuntimeException("Body for content type application/octet-stream not provided")
+    def `application/zip`: () => fs2.Stream[F, Byte] = () => throw new RuntimeException("Body for content type application/zip not provided")
+  }
+  case class UploadFileBodyOutFull[F[_]] (
+    override val `application/octet-stream`: () => fs2.Stream[F, Byte],
+    override val `application/zip`: () => fs2.Stream[F, Byte],
+  ) extends UploadFileBodyOut[F]
+  case class UploadFileBody0Out[F[_]](value: fs2.Stream[F, Byte]) extends UploadFileBodyOut[F]{
+    override def `application/octet-stream`: () => fs2.Stream[F, Byte] = () => value
+  }
+  case class UploadFileBody1Out[F[_]](value: fs2.Stream[F, Byte]) extends UploadFileBodyOut[F]{
+    override def `application/zip`: () => fs2.Stream[F, Byte] = () => value
+  }
+
+  sealed trait DownloadArchiveBodyOut[F[_]] extends Product with java.io.Serializable {
+    def `application/octet-stream`: () => fs2.Stream[F, Byte] = () => throw new RuntimeException("Body for content type application/octet-stream not provided")
+    def `application/zip`: () => fs2.Stream[F, Byte] = () => throw new RuntimeException("Body for content type application/zip not provided")
+  }
+  case class DownloadArchiveBodyOutFull[F[_]] (
+    override val `application/octet-stream`: () => fs2.Stream[F, Byte],
+    override val `application/zip`: () => fs2.Stream[F, Byte],
+  ) extends DownloadArchiveBodyOut[F]
+  case class DownloadArchiveBody0Out[F[_]](value: fs2.Stream[F, Byte]) extends DownloadArchiveBodyOut[F]{
+    override def `application/octet-stream`: () => fs2.Stream[F, Byte] = () => value
+  }
+  case class DownloadArchiveBody1Out[F[_]](value: fs2.Stream[F, Byte]) extends DownloadArchiveBodyOut[F]{
+    override def `application/zip`: () => fs2.Stream[F, Byte] = () => value
+  }
+
+  type DownloadFileEndpoint[F[_]] = Endpoint[Unit, Unit, Unit, fs2.Stream[F, Byte], sttp.capabilities.fs2.Fs2Streams[F]]
+  def downloadFile[F[_]]: DownloadFileEndpoint[F] =
+    endpoint
+      .name("downloadFile")
+      .get
+      .in(("files"))
+      .out(streamBody(sttp.capabilities.fs2.Fs2Streams[F])(Schema.binary[Array[Byte]], CodecFormat.OctetStream()).description("a file"))
+
+  type UploadFileEndpoint[F[_]] = Endpoint[Unit, UploadFileBodyIn[F], Unit, UploadFileBodyOut[F], sttp.capabilities.fs2.Fs2Streams[F]]
+  def uploadFile[F[_]]: UploadFileEndpoint[F] =
+    endpoint
+      .name("uploadFile")
+      .post
+      .in(("files"))
+      .in(oneOfBody[UploadFileBodyIn[F]](
+        sttp.tapir.EndpointIO.StreamBodyWrapper(streamBody(sttp.capabilities.fs2.Fs2Streams[F])(Schema.binary[Array[Byte]], CodecFormat.OctetStream()).map(UploadFileBody0In[F](_))(_.value).widenBody[UploadFileBodyIn[F]]),
+        sttp.tapir.EndpointIO.StreamBodyWrapper(streamBody(sttp.capabilities.fs2.Fs2Streams[F])(Schema.binary[Array[Byte]], CodecFormat.Zip()).map(UploadFileBody1In[F](_))(_.value).widenBody[UploadFileBodyIn[F]])))
+      .out(oneOfBody[UploadFileBodyOut[F]](
+        sttp.tapir.EndpointIO.StreamBodyWrapper(streamBody(sttp.capabilities.fs2.Fs2Streams[F])(Schema.binary[Array[Byte]], CodecFormat.OctetStream()).map(UploadFileBody0Out[F](_))(_.`application/octet-stream`())
+        .map(_.asInstanceOf[UploadFileBodyOut[F]])(p => UploadFileBody0Out[F](p.`application/octet-stream`())).description("the stored file")),
+        sttp.tapir.EndpointIO.StreamBodyWrapper(streamBody(sttp.capabilities.fs2.Fs2Streams[F])(Schema.binary[Array[Byte]], CodecFormat.Zip()).map(UploadFileBody1Out[F](_))(_.`application/zip`())
+        .map(_.asInstanceOf[UploadFileBodyOut[F]])(p => UploadFileBody1Out[F](p.`application/zip`())).description("the stored file"))))
+
+  type DownloadArchiveEndpoint[F[_]] = Endpoint[Unit, Unit, Unit, Any, sttp.capabilities.fs2.Fs2Streams[F]]
+  def downloadArchive[F[_]]: DownloadArchiveEndpoint[F] =
+    endpoint
+      .name("downloadArchive")
+      .get
+      .in(("archives"))
+      .out(oneOf[Any](
+        oneOfVariantClassMatcher(sttp.model.StatusCode(200), oneOfBody[DownloadArchiveBodyOut[F]](
+          sttp.tapir.EndpointIO.StreamBodyWrapper(streamBody(sttp.capabilities.fs2.Fs2Streams[F])(Schema.binary[Array[Byte]], CodecFormat.OctetStream()).map(DownloadArchiveBody0Out[F](_))(_.`application/octet-stream`())
+          .map(_.asInstanceOf[DownloadArchiveBodyOut[F]])(p => DownloadArchiveBody0Out[F](p.`application/octet-stream`())).description("the archive")),
+          sttp.tapir.EndpointIO.StreamBodyWrapper(streamBody(sttp.capabilities.fs2.Fs2Streams[F])(Schema.binary[Array[Byte]], CodecFormat.Zip()).map(DownloadArchiveBody1Out[F](_))(_.`application/zip`())
+          .map(_.asInstanceOf[DownloadArchiveBodyOut[F]])(p => DownloadArchiveBody1Out[F](p.`application/zip`())).description("the archive"))), classOf[DownloadArchiveBodyOut[F]]),
+        oneOfVariant[String](sttp.model.StatusCode(202), jsonBody[String].description("where the archive will be"))))
+
+  type PingEndpoint = Endpoint[Unit, Unit, Unit, String, Any]
+  lazy val ping: PingEndpoint =
+    endpoint
+      .name("ping")
+      .get
+      .in(("ping"))
+      .out(stringBody.description("pong"))
+
+  def generatedEndpoints[F[_]] = List(downloadFile[F], uploadFile[F], downloadArchive[F], ping)
+
+}
