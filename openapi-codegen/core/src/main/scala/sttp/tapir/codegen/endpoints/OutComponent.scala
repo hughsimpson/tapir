@@ -123,8 +123,11 @@ object OutComponent {
 
           def wrapBinType(s: String) = if (tpesAreBin) s"sttp.tapir.EndpointIO.StreamBodyWrapper($s)" else s
 
+          // wrappers of streams have to be generic in the effect of those streams, if it's abstract
+          val (effectDecl, effectRef) = effectTypeParams(streamingImplementation, tpesAreBin)
           val suff = if (isErrorPosition) "Err" else "Out"
           val traitName = s"${endpointName.capitalize}Body$suff"
+          val traitType = traitName + effectRef
           val d = s""".description("${JavaEscape.escapeString(resp.description)}")"""
           val declsByWrapperClassName = decls
             .zip(tpes)
@@ -143,14 +146,14 @@ object OutComponent {
               val parentModelPath = packageReuse.modelRoot(seperateFilesForModels)
               val wrappers = declsByWrapperClassName
                 .map { case (name, seq) =>
-                  s"type $name = $parentModelPath.$name\nval $name = $parentModelPath.$name\n"
+                  s"type $name$effectDecl = $parentModelPath.$name$effectRef\nval $name = $parentModelPath.$name\n"
                 }
                 .toSeq
                 .sorted
                 .mkString("\n")
               Some(s"""
-                   |type $traitName = $parentModelPath.$traitName
-                   |type ${traitName}Full = $parentModelPath.${traitName}Full
+                   |type $traitName$effectDecl = $parentModelPath.$traitType
+                   |type ${traitName}Full$effectDecl = $parentModelPath.${traitName}Full$effectRef
                    |val ${traitName}Full = $parentModelPath.${traitName}Full
                    |$wrappers
                    |""".stripMargin)
@@ -174,7 +177,7 @@ object OutComponent {
                       .map { case (_, t, _, ct) => s"""override def ${NameHelpers.safeVariableName(ct)}: () => $t = () => value""" }
                       .sorted
                       .mkString("\n")
-                  s"""case class ${name}(value: ${seq.head._2}) extends $traitName{
+                  s"""case class ${name}$effectDecl(value: ${seq.head._2}) extends $traitType{
                      |${indent(2)(defns)}
                      |}""".stripMargin
                 }
@@ -182,12 +185,12 @@ object OutComponent {
                 .sorted
                 .mkString("\n")
               Some(s"""
-                   |sealed trait $traitName extends Product with java.io.Serializable {
+                   |sealed trait $traitName$effectDecl extends Product with java.io.Serializable {
                    |${indent(2)(callers("def", true))}
                    |}
-                   |case class ${traitName}Full (
+                   |case class ${traitName}Full$effectDecl (
                    |${indent(2)(callers("override val", false))}
-                   |) extends $traitName
+                   |) extends $traitType
                    |$wrappers
                    |""".stripMargin)
             } else None
@@ -195,13 +198,14 @@ object OutComponent {
             seq.map { case (_, _, decl, _) => decl -> className }
           }
 
-          val tpe = if (needsAliases) traitName else tpes.head
+          val tpe = if (needsAliases) traitType else tpes.head
           val bodies =
             if (needsAliases)
               decls.zip(tpes).zip(seq.map(_.contentType)).map { case ((decl, _), ct) =>
+                val wrapper = classNameByDecl(decl) + effectRef
                 wrapBinType(
-                  s"$decl.map(${classNameByDecl(decl)}(_))(_.${NameHelpers.safeVariableName(ct)}())\n" +
-                    s".map(_.asInstanceOf[$traitName])(p => ${classNameByDecl(decl)}(p.${NameHelpers.safeVariableName(ct)}()))$d"
+                  s"$decl.map($wrapper(_))(_.${NameHelpers.safeVariableName(ct)}())\n" +
+                    s".map(_.asInstanceOf[$traitType])(p => $wrapper(p.${NameHelpers.safeVariableName(ct)}()))$d"
                 )
               }
             else decls.map(_ + d)
@@ -307,6 +311,9 @@ object OutComponent {
           val noAmbiguity = noHeaders && !ambiguous
           val bodyIsStreaming = (!isErrorPosition && tapirCodegenDirectives.contains(forceRespStreaming)) ||
             (!isErrorPosition && tapirCodegenDirectives.contains(forceStreaming))
+          // A type applied to an abstract effect can't be checked by a type test, and isn't the same as its erasure
+          val (_, effectRef) = effectTypeParams(streamingImplementation, streamed = true)
+          def isEffectGeneric(tpe: String) = effectRef.nonEmpty && tpe.endsWith(effectRef)
 
           val (oneOfs, types, inlineDefns) = many.map { m =>
             val multipleEncodingsForStatusCode = m.content.size > 1
@@ -365,7 +372,7 @@ object OutComponent {
                 val maybeMap = if (multipleEncodingsForStatusCode || tpeIsBin) ".map(Some(_))(_.orNull)" else ""
                 val someType = nonOptionalType.map(": " + _.replaceAll("^Option\\[(.+)]$", "$1")).getOrElse("")
                 val tpesAreBin = someType.contains("BinaryStream") || someType.contains("fs2.Stream")
-                def maybeUnchecked = if (tpesAreBin) " @scala.unchecked" else ""
+                def maybeUnchecked = if (tpesAreBin || isEffectGeneric(someType)) " @scala.unchecked" else ""
                 (
                   s"oneOfVariantValueMatcher($maybeCode$decl$maybeStrict$maybeMap$h){ case ${matchBodyAndHeaders(s"Some(_$someType$maybeUnchecked)")} => true }",
                   maybeBodyType,
@@ -373,13 +380,20 @@ object OutComponent {
                 )
               } else if (noHeaders && ambiguous) {
                 val (_, tpe, _) = bodyFmt(m, isErrorPosition)
-                val tt = tpe.map("_: " + _).getOrElse("_")
+                val tt = tpe.map(t => s"_: $t${if (isEffectGeneric(t)) " @scala.unchecked" else ""}").getOrElse("_")
                 (
                   s"oneOfVariantValueMatcher($maybeCode$decl$maybeStrict$h){ case ${matchBodyAndHeaders(tt)} => true }",
                   maybeBodyType,
                   inlineDefn1
                 )
-              } else
+              } else if (noAmbiguity && maybeBodyType.exists(isEffectGeneric))
+                // `oneOfVariant` would reject the type, so the class to match on is given explicitly
+                (
+                  s"oneOfVariantClassMatcher($maybeCode$decl$maybeStrict$h, classOf[${maybeBodyType.get}])",
+                  maybeBodyType,
+                  inlineDefn1
+                )
+              else
                 (
                   s"oneOfVariant${maybeBodyType.map(s => s"[${bodyAndHeaderTypes(s)}]").getOrElse("")}($maybeCode$decl$maybeStrict$h)",
                   maybeBodyType,
@@ -401,6 +415,8 @@ object OutComponent {
             .map { case (k, vs) => k -> vs.map(_._2) }
             .toMap
           val traitName = s"${endpointName.capitalize}Body${if (isErrorPosition) "Err" else "Out"}"
+          // as in bodyFmt, the trait is generic in an abstract effect if it wraps streams
+          val traitType = Some(traitName + effectRef).filter(t => types.flatten.contains(t)).getOrElse(traitName)
           val bodyIsEager = !bodyIsStreaming && (isErrorPosition ||
             (!isErrorPosition && tapirCodegenDirectives.contains(forceRespEager)) ||
             (!isErrorPosition && tapirCodegenDirectives.contains(forceEager)))
@@ -412,7 +428,7 @@ object OutComponent {
             )
             .map {
               case (_, _, _) if bodyIsStreaming                            => capabilityType(streamingImplementation)
-              case (_, _, true)                                            => traitName
+              case (_, _, true)                                            => traitType
               case (ct, _, _) if ct.startsWith("text/") && isErrorPosition => "String"
               case ("text/plain" | "text/html", _, _)                      => "String"
               case (ct, _, _) if ContentTypes.isJson(ct) && tapirCodegenDirectives.contains(jsonBodyAsString) => "String"

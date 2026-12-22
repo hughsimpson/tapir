@@ -29,7 +29,13 @@ case class EndpointTypes(security: Seq[String], in: Seq[String], err: Seq[String
   def errTypes = toType(err)
   def outTypes = toType(out)
 }
-case class GeneratedEndpoint(name: String, definition: String, maybeInlineDefns: Option[String], types: EndpointTypes)
+case class GeneratedEndpoint(
+    name: String,
+    definition: String,
+    maybeInlineDefns: Option[String],
+    types: EndpointTypes,
+    streamed: Boolean
+)
 case class GeneratedEndpointsForFile(maybeFileName: Option[String], generatedEndpoints: Seq[GeneratedEndpoint])
 
 case class EndpointDetails(
@@ -128,22 +134,26 @@ class EndpointGenerator {
     val enrichedDetails = details.copy(inlineDefns = inlineDefnsWithStatusCodeDisambig)
     val endpointDecls = endpointsByFile.map { case GeneratedEndpointsForFile(maybeFileName, ge) =>
       val definitions = ge
-        .map { case GeneratedEndpoint(name, definition, maybeInlineDefns, types) =>
+        .map { case GeneratedEndpoint(name, definition, maybeInlineDefns, types, streamed) =>
+          val (effectDecl, effectRef) = effectTypeParams(streamingImplementation, streamed)
           val theCapabilities = if (definition.contains(".capabilities.")) capabilities else "Any"
+          val typeName = s"${name.capitalize}Endpoint"
           val endpointTypeDecl =
             if (generateEndpointTypes && packageReuse.reusedEndpointNames.contains(name))
-              s"type ${name.capitalize}Endpoint = ${packageReuse.depPkg}.${maybeFileName.getOrElse(packageReuse.dependencyObjectName)}.${name.capitalize}Endpoint\n"
+              s"type $typeName$effectDecl = ${packageReuse.depPkg}.${maybeFileName.getOrElse(packageReuse.dependencyObjectName)}.$typeName$effectRef\n"
             else if (generateEndpointTypes)
-              s"type ${name.capitalize}Endpoint = Endpoint[${types.securityTypes}, ${types.inTypes}, ${types.errTypes}, ${types.outTypes}, $theCapabilities]\n"
+              s"type $typeName$effectDecl = Endpoint[${types.securityTypes}, ${types.inTypes}, ${types.errTypes}, ${types.outTypes}, $theCapabilities]\n"
             else ""
 
-          val maybeType = if (generateEndpointTypes) s": ${name.capitalize}Endpoint" else ""
-          s"""${endpointTypeDecl}lazy val $name$maybeType =
+          val maybeType = if (generateEndpointTypes) s": $typeName$effectRef" else ""
+          s"""$endpointTypeDecl${declaration(name, effectDecl)}$maybeType =
              |${indent(2)(definition)}${maybeInlineDefns.fold("")("\n" + _)}
              |""".stripMargin
         }
         .mkString("\n")
-      val allEP = s"lazy val $allEndpoints = List(${ge.map(_.name).mkString(", ")})"
+      val (effectDecl, effectRef) = effectTypeParams(streamingImplementation, ge.exists(_.streamed))
+      val names = ge.map(e => if (e.streamed) e.name + effectRef else e.name)
+      val allEP = s"${declaration(allEndpoints, effectDecl)} = List(${names.mkString(", ")})"
 
       maybeFileName -> s"""|$definitions
                            |
@@ -152,6 +162,10 @@ class EndpointGenerator {
     }.toMap
     EndpointDefs(endpointDecls, queryOrPathParamRefs, definesEnumQueryParam, enrichedDetails)
   }
+
+  // What's generic in the effect of its streams can't be a val
+  private def declaration(name: String, effectDecl: String): String =
+    if (effectDecl.isEmpty) s"lazy val $name" else s"def $name$effectDecl"
 
   private[codegen] def generatedEndpoints(
       components: Option[OpenapiComponent],
@@ -248,9 +262,11 @@ class EndpointGenerator {
           val sec = securityDecl.map(indent(2)(_) + "\n").getOrElse("")
           val securityPathDecl = maybeSecurityPath.map("\n  " + _._1).getOrElse("")
           val maybeTargetFileName = if (useHeadTagForObjectNames) m.tags.flatMap(_.headOption) else None
+          val streamed = inParams.contains(".capabilities.") || outDecl.contains(".capabilities.")
+          val (_, effectRef) = effectTypeParams(streamingImplementation, streamed)
           val definition =
             if (isReused)
-              s"${packageReuse.depPkg}.${maybeTargetFileName.getOrElse(packageReuse.dependencyObjectName)}.$name"
+              s"${packageReuse.depPkg}.${maybeTargetFileName.getOrElse(packageReuse.dependencyObjectName)}.$name$effectRef"
             else
               s"""|endpoint$maybeName
                   |  .${m.methodType}
@@ -293,7 +309,7 @@ class EndpointGenerator {
             }
             .toSet
           (
-            (maybeTargetFileName, GeneratedEndpoint(name, definition, maybeLocalEnums.filterNot(_ => isReused), allTypes)),
+            (maybeTargetFileName, GeneratedEndpoint(name, definition, maybeLocalEnums.filterNot(_ => isReused), allTypes, streamed)),
             (queryOrPathParamRefs, jsonParamRefs, xmlParamRefs),
             (maybeLocalEnums.isDefined && !isReused, inlineDefn, securityWrappers, statusCodeDisambig)
           )

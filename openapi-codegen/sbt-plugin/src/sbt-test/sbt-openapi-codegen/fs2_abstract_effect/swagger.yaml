@@ -1,0 +1,72 @@
+openapi: 3.1.0
+info:
+  title: streamed bodies
+  version: '1.0'
+paths:
+  /files:
+    get:
+      operationId: downloadFile
+      responses:
+        '200':
+          description: a file
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+    post:
+      operationId: uploadFile
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+          application/zip:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: the stored file
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+            application/zip:
+              schema:
+                type: string
+                format: binary
+  /archives:
+    get:
+      operationId: downloadArchive
+      responses:
+        '200':
+          description: the archive
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        '202':
+          description: where the archive will be
+          content:
+            application/json:
+              schema:
+                type: string
+  /ping:
+    get:
+      operationId: ping
+      responses:
+        '200':
+          description: pong
+          content:
+            text/plain:
+              schema:
+                type: string

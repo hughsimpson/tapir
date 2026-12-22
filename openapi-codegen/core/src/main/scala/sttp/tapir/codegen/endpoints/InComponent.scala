@@ -1,7 +1,7 @@
 package sttp.tapir.codegen.endpoints
 
 import sttp.tapir.codegen.dedup.PackageReuseContext
-import sttp.tapir.codegen.endpoints.InAndOutComponents.{aliases, combine, contentTypeMapper}
+import sttp.tapir.codegen.endpoints.InAndOutComponents.{aliases, combine, contentTypeMapper, effectTypeParams}
 import sttp.tapir.codegen.endpoints.Position.Request
 import sttp.tapir.codegen.json.JsonSerdeLib.JsonSerdeLib
 import sttp.tapir.codegen.openapi.models.OpenapiModels
@@ -93,7 +93,10 @@ object InComponent {
           distinctTypes.size != 1 || tpes.head == "Array[Byte]" || tpes.head.contains("BinaryStream") || tpes.head.contains("fs2.Stream")
         val tpesAreBin = tpes.head.contains("BinaryStream") || tpes.head.contains("fs2.Stream")
         def wrapBinType(s: String) = if (tpesAreBin) s"sttp.tapir.EndpointIO.StreamBodyWrapper($s)" else s
+        // wrappers of streams have to be generic in the effect of those streams, if it's abstract
+        val (effectDecl, effectRef) = effectTypeParams(streamingImplementation, tpesAreBin)
         val traitName = s"${endpointName.capitalize}BodyIn"
+        val traitType = traitName + effectRef
         val declsByWrapperClassName = decls
           .zip(tpes)
           .zipWithIndex
@@ -109,23 +112,24 @@ object InComponent {
           if (needsAliases && isReused) {
             val wrappers = declsByWrapperClassName
               .map { case (name, _) =>
-                s"type $name = ${packageReuse.dependencyModelPath}.$name\nval $name = ${packageReuse.dependencyModelPath}.$name\n"
+                s"type $name$effectDecl = ${packageReuse.dependencyModelPath}.$name$effectRef\n" +
+                  s"val $name = ${packageReuse.dependencyModelPath}.$name\n"
               }
               .toSeq
               .sorted
               .mkString("\n")
             Some(s"""
-                    |type $traitName = ${packageReuse.dependencyModelPath}.$traitName
+                    |type $traitName$effectDecl = ${packageReuse.dependencyModelPath}.$traitType
                     |$wrappers
                     |""".stripMargin)
           } else if (needsAliases) {
             val wrappers = declsByWrapperClassName
-              .map { case (name, seq) => s"""case class ${name}(value: ${seq.head._2}) extends $traitName""" }
+              .map { case (name, seq) => s"""case class ${name}$effectDecl(value: ${seq.head._2}) extends $traitType""" }
               .toSeq
               .sorted
               .mkString("\n")
             Some(s"""
-                    |sealed trait $traitName extends Product with java.io.Serializable
+                    |sealed trait $traitName$effectDecl extends Product with java.io.Serializable
                     |$wrappers
                     |""".stripMargin)
           } else None
@@ -133,14 +137,14 @@ object InComponent {
           seq.map { case (_, _, decl) => decl -> className }
         }
 
-        val tpe = if (needsAliases) traitName else tpes.head
+        val tpe = if (needsAliases) traitType else tpes.head
         val distinctInlineDefns = maybeInlineDefns.flatten.distinct.mkString("\n")
         val didO = if (distinctInlineDefns.isEmpty) None else Some(distinctInlineDefns)
         val d = b.description.map(s => s""".description("${JavaEscape.escapeString(s)}")""").getOrElse("")
         val bodies =
           if (needsAliases)
             decls.zip(tpes).map { case (decl, _) =>
-              wrapBinType(s"$decl.map(${classNameByDecl(decl)}(_))(_.value).widenBody[$traitName]$d")
+              wrapBinType(s"$decl.map(${classNameByDecl(decl)}$effectRef(_))(_.value).widenBody[$traitType]$d")
             }
           else decls.map(_ + d)
         Some(

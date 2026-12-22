@@ -362,6 +362,168 @@ class RootGeneratorSpec extends CompileCheckTestBase {
     }
   }
 
+  private val streamedBodiesYaml =
+    """openapi: 3.1.0
+      |info:
+      |  title: streamed bodies
+      |  version: '1.0'
+      |paths:
+      |  /files:
+      |    get:
+      |      operationId: downloadFile
+      |      responses:
+      |        '200':
+      |          description: a file
+      |          content:
+      |            application/octet-stream:
+      |              schema:
+      |                type: string
+      |                format: binary
+      |    post:
+      |      operationId: uploadFile
+      |      requestBody:
+      |        required: true
+      |        content:
+      |          application/octet-stream:
+      |            schema:
+      |              type: string
+      |              format: binary
+      |          application/zip:
+      |            schema:
+      |              type: string
+      |              format: binary
+      |      responses:
+      |        '200':
+      |          description: the stored file
+      |          content:
+      |            application/octet-stream:
+      |              schema:
+      |                type: string
+      |                format: binary
+      |            application/zip:
+      |              schema:
+      |                type: string
+      |                format: binary
+      |  /archives:
+      |    get:
+      |      operationId: downloadArchive
+      |      responses:
+      |        '200':
+      |          description: the archive
+      |          content:
+      |            application/octet-stream:
+      |              schema:
+      |                type: string
+      |                format: binary
+      |            application/zip:
+      |              schema:
+      |                type: string
+      |                format: binary
+      |        '202':
+      |          description: where the archive will be
+      |          content:
+      |            application/json:
+      |              schema:
+      |                type: string
+      |  /ping:
+      |    get:
+      |      operationId: ping
+      |      responses:
+      |        '200':
+      |          description: pong
+      |          content:
+      |            text/plain:
+      |              schema:
+      |                type: string
+      |""".stripMargin
+
+  private def genStreamedBodies(streamingImplementation: String): String = {
+    val doc = TestHelpers.parseYamlDocument(streamedBodiesYaml).fold(err => fail(err.getMessage), identity)
+    RootGenerator
+      .generateObjects(
+        doc,
+        "sttp.tapir.generated",
+        "TapirGeneratedEndpoints",
+        targetScala3 = isScala3,
+        useHeadTagForObjectNames = false,
+        jsonSerdeLib = "circe",
+        xmlSerdeLib = "none",
+        streamingImplementation = streamingImplementation,
+        validateNonDiscriminatedOneOfs = true,
+        maxSchemasPerFile = 400,
+        generateEndpointTypes = true,
+        generateValidators = true,
+        useCustomJsoniterSerdes = true,
+        packageReuse = PackageReuseContext.none,
+        seperateFilesForModels = false,
+        alwaysGenerateParamSupport = false
+      )
+      .allFiles("TapirGeneratedEndpoints")
+  }
+
+  // That the code below compiles is checked by the fs2_abstract_effect scripted test, as fs2 isn't on the classpath here.
+  it should "leave the effect of fs2 streams abstract, as a type parameter of whatever mentions a stream" in {
+    val generated = genStreamedBodies("F[_]")
+
+    // endpoints whose bodies are streamed take the effect as a type parameter, and so do their types
+    generated should include(
+      "type DownloadFileEndpoint[F[_]] = Endpoint[Unit, Unit, Unit, fs2.Stream[F, Byte], sttp.capabilities.fs2.Fs2Streams[F]]"
+    )
+    generated should include("def downloadFile[F[_]]: DownloadFileEndpoint[F] =")
+    generated should include("streamBody(sttp.capabilities.fs2.Fs2Streams[F])(Schema.binary[Array[Byte]], CodecFormat.OctetStream())")
+    generated should include(
+      "type UploadFileEndpoint[F[_]] = Endpoint[Unit, UploadFileBodyIn[F], Unit, UploadFileBodyOut[F], sttp.capabilities.fs2.Fs2Streams[F]]"
+    )
+    generated should include("def uploadFile[F[_]]: UploadFileEndpoint[F] =")
+
+    // as do the types wrapping the streams of a body with several content types
+    generated should include("sealed trait UploadFileBodyIn[F[_]] extends Product with java.io.Serializable")
+    generated should include("case class UploadFileBody0In[F[_]](value: fs2.Stream[F, Byte]) extends UploadFileBodyIn[F]")
+    generated should include(".in(oneOfBody[UploadFileBodyIn[F]](")
+    generated should include(".map(UploadFileBody1In[F](_))(_.value).widenBody[UploadFileBodyIn[F]]")
+    generated should include("sealed trait UploadFileBodyOut[F[_]] extends Product with java.io.Serializable {")
+    generated should include("case class UploadFileBodyOutFull[F[_]] (")
+    generated should include("case class UploadFileBody0Out[F[_]](value: fs2.Stream[F, Byte]) extends UploadFileBodyOut[F]{")
+    generated should include(".out(oneOfBody[UploadFileBodyOut[F]](")
+    generated should include(".map(_.asInstanceOf[UploadFileBodyOut[F]])(p => UploadFileBody1Out[F](p.`application/zip`()))")
+
+    // such a wrapper isn't the same as its erasure, so can't be matched on using oneOfVariant
+    generated should include("oneOfVariantClassMatcher(sttp.model.StatusCode(200), oneOfBody[DownloadArchiveBodyOut[F]](")
+    generated should include("classOf[DownloadArchiveBodyOut[F]])")
+    generated should not include "oneOfVariant[DownloadArchiveBodyOut"
+
+    // endpoints which don't stream anything are left as they were
+    generated should include("type PingEndpoint = Endpoint[Unit, Unit, Unit, String, Any]")
+    generated should include("lazy val ping: PingEndpoint =")
+
+    val allEndpoints = generated.linesIterator.filter(_.contains("generatedEndpoints")).toList
+    allEndpoints should have size 1
+    allEndpoints.head should include("def generatedEndpoints[F[_]] = List(")
+    Seq("downloadFile[F]", "uploadFile[F]", "downloadArchive[F]", "ping").foreach(name => allEndpoints.head should include(name))
+    allEndpoints.head should not include "ping[F]"
+  }
+
+  it should "name the type parameter of an abstract effect as asked" in {
+    val generated = genStreamedBodies("Eff[_]")
+    generated should include("def downloadFile[Eff[_]]: DownloadFileEndpoint[Eff] =")
+    generated should include("case class UploadFileBody0In[Eff[_]](value: fs2.Stream[Eff, Byte]) extends UploadFileBodyIn[Eff]")
+    generated should include("def generatedEndpoints[Eff[_]] = List(")
+  }
+
+  it should "not add type parameters when the effect of fs2 streams is fixed" in {
+    Seq("fs2" -> "cats.effect.IO", "fs2-my.Effect" -> "my.Effect").foreach { case (streamingImplementation, effect) =>
+      val generated = genStreamedBodies(streamingImplementation)
+      generated should include(
+        s"type DownloadFileEndpoint = Endpoint[Unit, Unit, Unit, fs2.Stream[$effect, Byte], sttp.capabilities.fs2.Fs2Streams[$effect]]"
+      )
+      generated should include("lazy val downloadFile: DownloadFileEndpoint =")
+      generated should include(s"case class UploadFileBody0In(value: fs2.Stream[$effect, Byte]) extends UploadFileBodyIn")
+      generated should include("oneOfVariant[DownloadArchiveBodyOut](sttp.model.StatusCode(200), oneOfBody[DownloadArchiveBodyOut](")
+      generated should include("lazy val generatedEndpoints = List(")
+      generated should not include "generatedEndpoints["
+    }
+  }
+
   Seq("circe", "jsoniter", "zio") foreach testJsonLib
   Seq("circe", "jsoniter") foreach testInlineDeclarations
 }

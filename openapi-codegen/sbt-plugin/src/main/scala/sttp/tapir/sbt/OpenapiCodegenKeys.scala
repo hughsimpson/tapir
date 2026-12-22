@@ -38,7 +38,9 @@ trait OpenapiCodegenKeys {
   lazy val openapiPackageDependencies =
     settingKey[Map[String, String]]("Maps generated packages to dependency packages for model reuse via type aliases.")
   lazy val openapiStreamingImplementation =
-    settingKey[String]("Implementation for streamTextBody. Supports: akka, fs2(-EffectType)?, pekko, zio.")
+    settingKey[String](
+      "Implementation for streamTextBody. Supports: akka, fs2(-EffectType)?, pekko, zio, F[_] (fs2 with an abstract effect)."
+    )
   lazy val openapiGenerateEndpointTypes = settingKey[Boolean]("Whether to emit explicit types for endpoint defns")
   lazy val openapiDisableValidatorGeneration = settingKey[Boolean]("Set to true to disable validator generation")
   lazy val openapiUseCustomJsoniterSerdes = settingKey[Boolean](

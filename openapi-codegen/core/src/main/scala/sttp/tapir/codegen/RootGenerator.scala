@@ -62,6 +62,8 @@ object RootGenerator {
         XmlSerdeLib.NoSupport
     }
     val fs2WithEffect = """fs2-(.+)""".r
+    // e.g. `F[_]`: fs2 streams of an effect that's left abstract, as a type parameter with the given name
+    val fs2WithAbstractEffect = """([A-Za-z]\w*)\[_\]""".r
     val normalisedStreamingImplementation: StreamingImplementation = streamingImplementation.toLowerCase match {
       case "akka"  => Akka
       case "fs2"   => FS2()
@@ -69,11 +71,13 @@ object RootGenerator {
       case "zio"   => Zio
       case _       =>
         streamingImplementation match {
+          case fs2WithAbstractEffect(typeParam) =>
+            FS2(typeParam, abstractEffect = true)
           case fs2WithEffect(effectType) =>
             FS2(effectType)
           case _ =>
             System.err.println(
-              s"!!! Unrecognised value $streamingImplementation for streaming impl -- should be one of akka, fs2, pekko or zio. Defaulting to fs2 !!!"
+              s"!!! Unrecognised value $streamingImplementation for streaming impl -- should be one of akka, fs2, pekko, zio or F[_]. Defaulting to fs2 !!!"
             )
             FS2()
         }

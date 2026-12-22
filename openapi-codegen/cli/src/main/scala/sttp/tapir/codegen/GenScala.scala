@@ -67,7 +67,13 @@ object GenScala {
     Opts.option[String]("xmlLib", "XML library to use for serdes", "x").orNone
 
   private val streamingImplementationOpt: Opts[Option[String]] =
-    Opts.option[String]("streamingImplementation", "Capability to use for binary streams", "s").orNone
+    Opts
+      .option[String](
+        "streamingImplementation",
+        "Capability to use for binary streams: akka, fs2, fs2-my.Effect, pekko, zio, or F[_] for fs2 with an abstract effect",
+        "s"
+      )
+      .orNone
 
   private val generateEndpointTypesOpt: Opts[Boolean] =
     Opts.flag("generateEndpointTypes", "Whether to emit explicit type aliases for endpoint declarations", "e").orFalse

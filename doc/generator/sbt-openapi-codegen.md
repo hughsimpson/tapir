@@ -51,6 +51,7 @@ openapiMaxSchemasPerFile              400                                  Maxim
 openapiAdditionalPackages             Nil                                  Additional packageName/swaggerFile pairs for generating from multiple schemas 
 openapiStreamingImplementation        fs2                                  Implementation for streamTextBody. Supports: akka, fs2, pekko, zio.
                                                                            fs2 defaults to using the IO effect -- an alternative effect type can be specified with fs2-my.fully.qualified.Effect
+                                                                           F[_] (or any other name for the type parameter) also uses fs2, but leaves the effect abstract -- see below
 openapiGenerateEndpointTypes          false                                Whether to emit explicit types for endpoint defns
 openapiDisableValidatorGeneration     false                                If true, we will not generate validation for constraints (min, max, pattern etc)
 openapiUseCustomJsoniterSerdes        false                                If true and openapiJsonSerdeLib = jsoniter, serdes will be generated to use custom 'openapi' make defns. May help with flaky compilation, but requires jsoniter-scala >= 2.36.0+
@@ -74,6 +75,38 @@ import sttp.tapir.docs.openapi.*
 
 val docs = TapirGeneratedEndpoints.generatedEndpoints.toOpenAPI("My Bookshop", "1.0")
 ```
+
+### Streaming with an abstract effect
+
+By default, the fs2 streams of streamed request and response bodies are tied to a concrete effect (`cats.effect.IO`, or
+the type given as `fs2-my.fully.qualified.Effect`). To keep the generated code effect-polymorphic instead, name a type
+parameter:
+
+```scala
+openapiStreamingImplementation := "F[_]"
+```
+
+Each endpoint with a streamed body is then generated as a method taking the effect as a type parameter, rather than as
+a `lazy val`. So are the type alias of the endpoint (if `openapiGenerateEndpointTypes` is set), any types wrapping the
+streams of a body with several content types, and `generatedEndpoints`, if it contains such an endpoint:
+
+```scala
+type GetBinaryTestEndpoint[F[_]] = Endpoint[Unit, Unit, Unit, fs2.Stream[F, Byte], sttp.capabilities.fs2.Fs2Streams[F]]
+def getBinaryTest[F[_]]: GetBinaryTestEndpoint[F] =
+  endpoint
+    .get
+    .in(("binary" / "test"))
+    .out(streamBody(sttp.capabilities.fs2.Fs2Streams[F])(Schema.binary[Array[Byte]], CodecFormat.OctetStream()))
+
+def generatedEndpoints[F[_]] = List(getBinaryTest[F], ...)
+```
+
+Endpoints which don't stream anything are generated as before. The effect is supplied where the endpoints are used, e.g.
+`getBinaryTest[F].serverLogic(...)` or `generatedEndpoints[IO]`.
+
+Any name can be used for the type parameter (`"Eff[_]"`, say), which helps if a schema of the specification is itself
+called `F`: within the generated definitions, the type parameter would otherwise shadow it. When using
+`openapiPackageDependencies`, the dependency needs to be generated with the same setting.
 
 ### Support specification extensions
 

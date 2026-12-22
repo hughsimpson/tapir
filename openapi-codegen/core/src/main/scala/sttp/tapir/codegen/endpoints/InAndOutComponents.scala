@@ -32,15 +32,22 @@ import sttp.tapir.codegen.xml.XmlSerdeLib.XmlSerdeLib
 
 object InAndOutComponents {
   private[endpoints] def capabilityImpl(streamingImplementation: StreamingImplementation): String = streamingImplementation match {
-    case Akka            => "sttp.capabilities.akka.AkkaStreams"
-    case FS2(effectType) => s"sttp.capabilities.fs2.Fs2Streams[$effectType]"
-    case Pekko           => "sttp.capabilities.pekko.PekkoStreams"
-    case Zio             => "sttp.capabilities.zio.ZioStreams"
+    case Akka               => "sttp.capabilities.akka.AkkaStreams"
+    case FS2(effectType, _) => s"sttp.capabilities.fs2.Fs2Streams[$effectType]"
+    case Pekko              => "sttp.capabilities.pekko.PekkoStreams"
+    case Zio                => "sttp.capabilities.zio.ZioStreams"
   }
   private[endpoints] def capabilityType(streamingImplementation: StreamingImplementation): String = streamingImplementation match {
-    case FS2(effectType) => s"fs2.Stream[$effectType, Byte]"
-    case x               => s"${capabilityImpl(x)}.BinaryStream"
+    case FS2(effectType, _) => s"fs2.Stream[$effectType, Byte]"
+    case x                  => s"${capabilityImpl(x)}.BinaryStream"
   }
+
+  /** How a definition declares (`[F[_]]`) and passes on (`[F]`) the type parameter standing in for the effect of the streams. Both are
+    * empty unless the effect is abstract and the definition is `streamed`, i.e. mentions a stream.
+    */
+  private[endpoints] def effectTypeParams(streamingImplementation: StreamingImplementation, streamed: Boolean): (String, String) =
+    streamingImplementation.effectTypeParam.filter(_ => streamed).fold(("", ""))(f => (s"[$f[_]]", s"[$f]"))
+
   private[endpoints] def combine(inlineDefn1: Option[String], inlineDefn2: Option[String], separator: String = "\n") =
     (inlineDefn1, inlineDefn2) match {
       case (None, None)               => None
