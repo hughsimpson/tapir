@@ -1,0 +1,21 @@
+openapi-codegen/sbt-plugin/src/sbt-test/sbt-openapi-codegen/oneOf-json-roundtrip_jsoniter/Expected.scala.txt
+  h_ae3f3decc5f677 91,145-147,317-318,524-532,534
+  h_ae3f3decc5f677 148-150,276,319-321,335,533,535-536,538
+openapi-codegen/core/src/main/scala/sttp/tapir/codegen/endpoints/OutComponent.scala
+  h_ae3f3decc5f677 382-388,538,542-544
+openapi-codegen/sbt-plugin/src/sbt-test/sbt-openapi-codegen/oneOf-json-roundtrip_jsoniter/swagger.yaml
+  h_ae3f3decc5f677 407-422,425-448,512-529
+openapi-codegen/sbt-plugin/src/sbt-test/sbt-openapi-codegen/oneOf-json-roundtrip_jsoniter/ExpectedJsonSerdes.scala.txt
+  h_ae3f3decc5f677 36-37,119-120,154
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a71aba7091ec9504f148e5770e502af904a0cb05",
+  "prompts": {},
+  "humans": {
+    "h_ae3f3decc5f677": {
+      "author": "Hugh Simpson <hsimpson@rzsoftware.com>"
+    }
+  }
+}
