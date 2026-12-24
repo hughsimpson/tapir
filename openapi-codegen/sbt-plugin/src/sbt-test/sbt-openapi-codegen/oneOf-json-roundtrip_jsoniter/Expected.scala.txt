@@ -319,6 +319,10 @@ object TapirGeneratedEndpoints {
   case class ErrorVariantsResponseErrHeaderdefault(code: Int) extends ErrorVariantsResponseErrHeader
   case object ErrorVariantsResponseErrHeader403 extends ErrorVariantsResponseErrHeader
 
+  sealed trait HeaderlessDefaultResponseErrHeader
+  case class HeaderlessDefaultResponseErrHeader401(`WWW-Authenticate`: String) extends HeaderlessDefaultResponseErrHeader
+  case class HeaderlessDefaultResponseErrHeaderdefault(code: Int) extends HeaderlessDefaultResponseErrHeader
+
   case object StatusCodeDisambig200
     extends DeleteInlineSimpleObjectResponseCode
   case object StatusCodeDisambig201
@@ -534,8 +538,18 @@ object TapirGeneratedEndpoints {
         oneOfVariantValueMatcher(jsonBody[ErrorResponse].description("Some other error").and(statusCode.map(c => ErrorVariantsResponseErrHeaderdefault(c.code))(c => sttp.model.StatusCode(c.code)))){ case (_, ErrorVariantsResponseErrHeaderdefault) => true }))
       .out(jsonBody[Pet].description("this is ok"))
 
+  type HeaderlessDefaultEndpoint = Endpoint[Unit, Unit, (ErrorVariant, HeaderlessDefaultResponseErrHeader), Unit, Any]
+  lazy val headerlessDefault: HeaderlessDefaultEndpoint =
+    endpoint
+      .name("headerless-default")
+      .get
+      .in(("headerless-default"))
+      .errorOut(oneOf[(ErrorVariant, HeaderlessDefaultResponseErrHeader)](
+        oneOfVariantValueMatcher(sttp.model.StatusCode(401), jsonBody[EmptyObject].description("Auth challenge - cf https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Authentication").and(header[String]("WWW-Authenticate").map(HeaderlessDefaultResponseErrHeader401(_))(_.`WWW-Authenticate`))){ case (_, (_: HeaderlessDefaultResponseErrHeader401)) => true },
+        oneOfVariantValueMatcher(jsonBody[ErrorResponse].description("Some other error").and(statusCode.map(c => HeaderlessDefaultResponseErrHeaderdefault(c.code))(c => sttp.model.StatusCode(c.code)))){ case (_, HeaderlessDefaultResponseErrHeaderdefault) => true }))
+
   
-  lazy val generatedEndpoints = List(putAdtTest, postAdtTest, getDynamicContentTypeTest, getOneofOptionTest, getRedirectTest, putRedirectTest, deleteRedirectTest, postGenericJson, postXmlEndpoint, postInlineDeclarations, putInlineSimpleObject, postInlineSimpleObject, deleteInlineSimpleObject, patchInlineSimpleObject, postCustomContentNegotiation, putCustomContentTypes, postCustomContentTypes, postUniqueItems, putWrappedOneOf, postWrappedOneOf, errorVariants)
+  lazy val generatedEndpoints = List(putAdtTest, postAdtTest, getDynamicContentTypeTest, getOneofOptionTest, getRedirectTest, putRedirectTest, deleteRedirectTest, postGenericJson, postXmlEndpoint, postInlineDeclarations, putInlineSimpleObject, postInlineSimpleObject, deleteInlineSimpleObject, patchInlineSimpleObject, postCustomContentNegotiation, putCustomContentTypes, postCustomContentTypes, postUniqueItems, putWrappedOneOf, postWrappedOneOf, errorVariants, headerlessDefault)
 
   
   object Servers {
